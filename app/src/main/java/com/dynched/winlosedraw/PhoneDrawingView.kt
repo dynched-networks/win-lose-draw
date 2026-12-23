@@ -1,0 +1,213 @@
+package com.dynched.winlosedraw
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.util.AttributeSet
+import android.view.MotionEvent
+import android.view.View
+import java.util.Locale
+
+/**
+ * Canvas that the drawer touches. It keeps every stroke in normalized
+ * coordinates (0..1) so it can draw on screen and replay to a TV of any size.
+ */
+class PhoneDrawingView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : View(context, attrs) {
+
+    interface Listener {
+        fun onStrokeStart(id: Int, x: Float, y: Float, colorHex: String, width: Float)
+        fun onStrokeMove(id: Int, x: Float, y: Float)
+        fun onStrokeEnd(id: Int)
+        fun onCleared()
+    }
+
+    private class Stroke(
+        val id: Int,
+        val color: Int,
+        val colorHex: String,
+        val width: Float,
+        val xs: ArrayList<Float>,
+        val ys: ArrayList<Float>
+    ) {
+        val path = Path()
+    }
+
+    var listener: Listener? = null
+
+    /** Brush color as a #RRGGBB string, which is also what goes to the TV. */
+    var brushColorHex: String = "#1E88E5"
+        private set
+
+    /** Brush width as a fraction of the canvas width. */
+    var brushWidth: Float = 0.012f
+
+    private val strokes = ArrayList<Stroke>()
+    private var active: Stroke? = null
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private var nextId = 1
+
+    private val paperColor = Color.parseColor("#FFFDF7")
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+
+    /** Set the current brush color. */
+    fun setBrushColor(color: Int) {
+        brushColorHex = String.format(Locale.US, "#%06X", 0xFFFFFF and color)
+    }
+
+    /** Canvas width / height, or 1 until the view is laid out. */
+    fun aspect(): Float {
+        if (width <= 0 || height <= 0) return 1f
+        return width.toFloat() / height.toFloat()
+    }
+
+    fun clear() {
+        synchronized(strokes) { strokes.clear() }
+        active = null
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        invalidate()
+        listener?.onCleared()
+    }
+
+    /** Protocol lines that redraw the current picture on a newly connected TV. */
+    fun snapshotLines(): List<String> {
+        val copy: List<Stroke>
+        synchronized(strokes) { copy = ArrayList(strokes) }
+        val lines = ArrayList<String>()
+        for (s in copy) {
+            if (s.xs.isEmpty()) continue
+            lines.add(Protocol.strokeStart(s.id, s.xs[0], s.ys[0], s.colorHex, s.width))
+            for (i in 1 until s.xs.size) {
+                lines.add(Protocol.strokeMove(s.id, s.xs[i], s.ys[i]))
+            }
+            lines.add(Protocol.strokeEnd(s.id))
+        }
+        return lines
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val copy: List<Stroke>
+        synchronized(strokes) { copy = ArrayList(strokes) }
+        for (s in copy) rebuildPath(s, w.toFloat(), h.toFloat())
+    }
+
+    private fun rebuildPath(stroke: Stroke, w: Float, h: Float) {
+        stroke.path.reset()
+        if (stroke.xs.isEmpty()) return
+        stroke.path.moveTo(stroke.xs[0] * w, stroke.ys[0] * h)
+        for (i in 1 until stroke.xs.size) {
+            stroke.path.lineTo(stroke.xs[i] * w, stroke.ys[i] * h)
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(paperColor)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        synchronized(strokes) {
+            for (s in strokes) {
+                val widthPx = s.width * w
+                strokePaint.color = s.color
+                strokePaint.strokeWidth = widthPx
+                if (s.xs.size == 1) {
+                    dotPaint.color = s.color
+                    canvas.drawCircle(s.xs[0] * w, s.ys[0] * h, widthPx / 2f, dotPaint)
+                } else {
+                    canvas.drawPath(s.path, strokePaint)
+                }
+            }
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return false
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                activePointerId = event.getPointerId(0)
+                startStroke(event.x, event.y, w, h)
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val index = event.findPointerIndex(activePointerId)
+                val stroke = active
+                if (index < 0 || stroke == null) return true
+                for (i in 0 until event.historySize) {
+                    val nx = event.getHistoricalX(index, i) / w
+                    val ny = event.getHistoricalY(index, i) / h
+                    addPoint(stroke, nx, ny)
+                    listener?.onStrokeMove(stroke.id, nx, ny)
+                }
+                val nx = event.getX(index) / w
+                val ny = event.getY(index) / h
+                addPoint(stroke, nx, ny)
+                listener?.onStrokeMove(stroke.id, nx, ny)
+                invalidate()
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                endStroke()
+                invalidate()
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                // If the finger that owns the stroke lifts, finish the stroke.
+                if (event.getPointerId(event.actionIndex) == activePointerId) {
+                    endStroke()
+                    invalidate()
+                }
+            }
+        }
+        return true
+    }
+
+    private fun startStroke(x: Float, y: Float, w: Float, h: Float) {
+        val nx = x / w
+        val ny = y / h
+        val stroke = Stroke(
+            id = nextId++,
+            color = Color.parseColor(brushColorHex),
+            colorHex = brushColorHex,
+            width = brushWidth,
+            xs = ArrayList<Float>().apply { add(nx) },
+            ys = ArrayList<Float>().apply { add(ny) }
+        )
+        rebuildPath(stroke, w, h)
+        synchronized(strokes) { strokes.add(stroke) }
+        active = stroke
+        listener?.onStrokeStart(stroke.id, nx, ny, stroke.colorHex, stroke.width)
+        invalidate()
+    }
+
+    private fun addPoint(stroke: Stroke, nx: Float, ny: Float) {
+        synchronized(strokes) {
+            stroke.xs.add(nx)
+            stroke.ys.add(ny)
+        }
+        stroke.path.lineTo(nx * width, ny * height)
+    }
+
+    private fun endStroke() {
+        val stroke = active ?: return
+        active = null
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        listener?.onStrokeEnd(stroke.id)
+    }
+}
