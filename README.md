@@ -63,6 +63,19 @@ the artifact **win-lose-draw-apks**:
 - `tv-debug.apk` — TV viewer app
 
 Open the workflow run, download the artifact, unzip it, then install the APKs.
+
+To publish a downloadable GitHub Release, push a version tag:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The workflow builds both APKs and creates the release **Win Lose Draw v0.1.0**
+with `app-debug.apk` and `tv-debug.apk` attached. Pushing the same tag again
+updates the release. These are debug APKs signed with the Android debug key,
+which is fine for family testing but not for store publishing.
+
 The workflow runs on the self-hosted runner group `generic`. It sets up JDK 17
 and, when the runner has no Android SDK, installs the SDK command-line tools
 plus platform 35 and build-tools 35.0.0 into `$HOME/android-sdk`. To use an SDK
