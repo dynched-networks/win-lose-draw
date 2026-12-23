@@ -30,3 +30,8 @@ android {
         jvmTarget = "17"
     }
 }
+
+dependencies {
+    // QR code generation only; the TV shows the code, the phone scans it.
+    implementation(libs.zxing.core)
+}

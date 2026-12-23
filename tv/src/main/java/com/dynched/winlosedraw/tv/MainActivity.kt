@@ -1,25 +1,20 @@
 package com.dynched.winlosedraw.tv
 
 import android.app.Activity
-import android.content.Context
-import android.net.wifi.WifiManager
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import android.widget.Button
-import android.widget.EditText
+import android.widget.ImageView
 import android.widget.TextView
 import org.json.JSONObject
 
 /**
- * TV side of the prototype: finds the drawing phone on the local network
- * (or connects to the address typed on screen) and shows the live drawing.
+ * TV side of the prototype. The TV listens for a phone and shows a QR code
+ * with its address. The phone scans the code, connects, and sends strokes
+ * live. The TV never shows the word.
  */
-class MainActivity : Activity(), MirrorClient.Listener {
+class MainActivity : Activity(), TvServer.Listener {
 
     companion object {
         private const val TAG = "WinLoseDrawTv"
@@ -28,16 +23,11 @@ class MainActivity : Activity(), MirrorClient.Listener {
     private lateinit var mirrorView: MirrorView
     private lateinit var overlay: View
     private lateinit var statusText: TextView
-    private lateinit var ipInput: EditText
+    private lateinit var qrImage: ImageView
+    private lateinit var addressText: TextView
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var client: MirrorClient? = null
-    private var discovery: TvDiscovery? = null
-    private var multicastLock: WifiManager.MulticastLock? = null
-
+    private var server: TvServer? = null
     private var connected = false
-    private var connecting = false
-    private var targetLabel = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,116 +37,78 @@ class MainActivity : Activity(), MirrorClient.Listener {
         mirrorView = findViewById(R.id.mirrorView)
         overlay = findViewById(R.id.overlay)
         statusText = findViewById(R.id.statusText)
-        ipInput = findViewById(R.id.ipInput)
-        val connectButton = findViewById<Button>(R.id.connectButton)
-        val rescanButton = findViewById<Button>(R.id.rescanButton)
+        qrImage = findViewById(R.id.qrImage)
+        addressText = findViewById(R.id.addressText)
 
-        client = MirrorClient(this)
-        discovery = TvDiscovery(this) { host, port ->
-            if (!connected && !connecting) {
-                connectTo(host, port, auto = true)
-            }
-        }
-
-        connectButton.setOnClickListener { manualConnect() }
-        ipInput.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                manualConnect()
-                true
-            } else {
-                false
-            }
-        }
-        rescanButton.setOnClickListener { searchAgain() }
+        server = TvServer(listener = this)
     }
 
     override fun onStart() {
         super.onStart()
-        acquireMulticastLock()
-        discovery?.start()
+        showPairing()
+        server?.start()
     }
 
     override fun onStop() {
-        discovery?.stop()
-        releaseMulticastLock()
+        server?.stop()
+        connected = false
         super.onStop()
     }
 
     override fun onDestroy() {
-        discovery?.stop()
-        client?.disconnect()
-        releaseMulticastLock()
+        server?.stop()
         super.onDestroy()
     }
 
-    private fun manualConnect() {
-        val text = ipInput.text?.toString()?.trim().orEmpty()
-        if (text.isEmpty()) {
-            statusText.text = "Type the address shown in the drawing app first."
+    /** Show the QR code with this TV's address (called whenever no phone is connected). */
+    private fun showPairing() {
+        connected = false
+        overlay.visibility = View.VISIBLE
+        val ip = Pairing.localIpv4().firstOrNull()
+        if (ip == null) {
+            qrImage.setImageDrawable(null)
+            qrImage.visibility = View.GONE
+            addressText.text = ""
+            statusText.text = "This TV is not on Wi-Fi. Connect it to Wi-Fi, then reopen this app."
             return
         }
-        val parts = text.removePrefix("http://").removePrefix("https://").split(":")
-        val host = parts.getOrNull(0)?.trim().orEmpty()
-        val port = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: MirrorClient.DEFAULT_PORT
-        if (host.isEmpty()) {
-            statusText.text = "That address does not look right."
-            return
-        }
-        connectTo(host, port, auto = false)
-    }
-
-    private fun connectTo(host: String, port: Int, auto: Boolean) {
-        if (connected || connecting) return
-        connecting = true
-        targetLabel = "$host:$port"
-        statusText.text = if (auto) {
-            "Found a phone at $targetLabel. Connecting…"
+        val content = Pairing.qrContent(ip, TvServer.DEFAULT_PORT)
+        val qr = QrCode.bitmap(content, 560)
+        if (qr == null) {
+            qrImage.setImageDrawable(null)
+            qrImage.visibility = View.GONE
+            addressText.text = content
+            statusText.text = "Could not make the pairing code. Check the TV log."
         } else {
-            "Connecting to $targetLabel…"
+            qrImage.visibility = View.VISIBLE
+            qrImage.setImageBitmap(qr)
+            addressText.text = content
+            statusText.text = "Open Win Lose Draw on your phone and scan this code to connect."
         }
-        client?.connect(host, port)
     }
 
-    private fun searchAgain() {
-        if (connected) return
-        connecting = false
-        client?.disconnect()
-        discovery?.stop()
-        statusText.text = "Looking for a drawing phone on the same Wi-Fi…"
-        discovery?.start()
-    }
+    // --- TvServer.Listener (all callbacks on the main thread) ---
 
-    // --- MirrorClient.Listener (all callbacks on the main thread) ---
-
-    override fun onConnected(host: String, port: Int) {
-        Log.i(TAG, "Connected to $host:$port")
+    override fun onClientConnected(address: String?) {
+        Log.i(TAG, "Phone connected: $address")
         connected = true
-        connecting = false
         overlay.visibility = View.GONE
         mirrorView.reset(4f / 3f)
     }
 
-    override fun onDisconnected() {
-        Log.i(TAG, "Disconnected")
-        val wasConnected = connected
-        connected = false
-        connecting = false
+    override fun onClientDisconnected() {
+        Log.i(TAG, "Phone disconnected")
         mirrorView.clear()
-        statusText.text = if (wasConnected) {
-            "The phone stopped sharing. Looking again…"
-        } else {
-            "Could not connect. Check both devices are on the same Wi-Fi, or type the phone's address."
-        }
+        showPairing()
+    }
+
+    override fun onServerError(message: String) {
+        Log.w(TAG, "Server error: $message")
+        qrImage.setImageDrawable(null)
+        qrImage.visibility = View.GONE
+        addressText.text = ""
+        statusText.text = "Could not start the TV receiver. Close other TV apps and reopen this app."
         overlay.visibility = View.VISIBLE
-        if (wasConnected) {
-            // Try to find the phone again after a short pause.
-            mainHandler.postDelayed({
-                if (!connected && !connecting) {
-                    discovery?.stop()
-                    discovery?.start()
-                }
-            }, 1500)
-        }
     }
 
     override fun onMessage(message: JSONObject) {
@@ -191,26 +143,5 @@ class MainActivity : Activity(), MirrorClient.Listener {
 
             "c" -> mirrorView.clear()
         }
-    }
-
-    private fun acquireMulticastLock() {
-        if (multicastLock?.isHeld == true) return
-        try {
-            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            val lock = wifi?.createMulticastLock("winlosedraw-discovery") ?: return
-            lock.setReferenceCounted(false)
-            lock.acquire()
-            multicastLock = lock
-        } catch (e: Exception) {
-            Log.w(TAG, "Multicast lock failed", e)
-        }
-    }
-
-    private fun releaseMulticastLock() {
-        try {
-            multicastLock?.release()
-        } catch (_: Exception) {
-        }
-        multicastLock = null
     }
 }

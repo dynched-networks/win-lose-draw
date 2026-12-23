@@ -4,29 +4,36 @@ A family drawing game in the style of *Win, Lose or Draw*.
 
 - **Phone / tablet app** (`app`): shows a word to draw, with Easy / Medium / Hard
   levels and a **Next idea** button. You draw with your finger, use **Erase**
-  for the eraser, and **Undo** to remove the last stroke.
-- **Android TV / Google TV app** (`tv`): shows the drawing live on the big
-  screen so everyone else can guess. The TV never shows the word.
+  for the eraser, and **Undo** to remove the last stroke. Tap **Scan QR** to
+  pair with the TV.
+- **Android TV / Google TV app** (`tv`): shows a QR code while it waits, then
+  shows the drawing live on the big screen so everyone else can guess. The TV
+  never shows the word.
 
 This is a **prototype** to test drawing and mirroring. It has no score keeping,
-teams, timers or word packs yet.
+teams, timers or custom word packs yet.
 
 ## How the mirroring works
 
 Both devices sit on the same Wi-Fi network.
 
-- The phone runs a small TCP server on port `45678` and announces itself on the
-  local network with network service discovery (mDNS, service `_wldraw._tcp.`).
-- The TV app finds the phone automatically. If that does not work, type the
-  phone's address (shown at the bottom of the drawing app) into the TV app.
+- The TV is the host. It listens on TCP port `45678` and shows a QR code that
+  holds its own address, for example `wldraw://192.168.1.20:45678`.
+- On the phone, tap **Scan QR** and point the camera at the TV. The phone reads
+  the address and connects to the TV. If the phone has no camera permission
+  yet, Android asks for it the first time.
 - The phone sends every pen stroke as a short JSON line. Points are stored as
   fractions of the canvas (0 to 1), so the TV can draw them at any screen size.
   The TV keeps the phone's canvas shape and adds bars at the sides, so the
   picture is never stretched.
-- A TV that connects in the middle of a drawing gets the strokes so far, so it
-  catches up. **Clear** on the phone also clears the TV.
+- Every time the phone connects (first time, or after scanning again), it sends
+  the canvas shape and all strokes drawn so far, so the TV catches up. **Clear**,
+  **Undo** and the eraser on the phone also update the TV.
+- If the connection drops, the TV shows its QR code again. Scan it on the phone
+  and the drawing continues where it was.
+- Only one phone at a time is supported. A new phone replaces the old one.
 
-Messages, one per line:
+Messages go from the phone to the TV, one JSON object per line, UTF-8:
 
 | Message | Meaning |
 | --- | --- |
@@ -41,10 +48,8 @@ Messages, one per line:
 An eraser stroke is a normal stroke with color `#FFFDF7` (the paper color) and a
 wider line (`w` about `0.045`). The TV draws it like any other stroke, so the
 eraser and **Undo** work the same way as the pen, including in the replay that
-a TV gets when it connects in the middle of a drawing. **Undo** removes the
-last stroke of either kind.
-
-Only one TV at a time is supported for now.
+a TV gets when the phone connects in the middle of a drawing. **Undo** removes
+the last stroke of either kind.
 
 ## Build and install
 
@@ -86,29 +91,31 @@ You can also copy the APKs to the devices and open them with a file manager
 
 1. Connect the phone/tablet and the TV to the same Wi-Fi network. Avoid guest
    Wi-Fi or networks that block devices from talking to each other.
-2. Open **Win Lose Draw TV** on the TV. It shows "Looking for a drawing phone…".
+2. Open **Win Lose Draw TV** on the TV. It shows a QR code.
 3. Open **Win Lose Draw** on the phone. Pick Easy, Medium or Hard and tap
    **Next idea** until you like the word. Use **Erase** to rub out and **Undo**
    to remove the last stroke. Only the drawer should see the phone.
-4. The TV connects by itself and the drawing appears as you draw. The phone
-   badge changes to **TV connected**.
-5. If the TV does not connect on its own, read the address at the bottom of the
-   phone screen (for example `IP 192.168.1.50:45678`), type `192.168.1.50` into
-   the TV app and press **Connect**.
+4. Tap **Scan QR** on the phone and point it at the TV. The TV hides the QR
+   code and the drawing appears as you draw. The phone badge changes to
+   **TV connected**.
+5. If the TV shows "not connected" or the connection drops, tap **Scan QR**
+   again. The phone replays the whole drawing to the TV.
 
 ## Project layout
 
 ```
 app/    Phone / tablet drawing app (Kotlin, Jetpack Compose)
-  MainActivity.kt        screen: word, difficulty, colors, buttons, TV status
+  MainActivity.kt        screen: word, difficulty, colors, buttons, Scan QR
   PhoneDrawingView.kt    touch drawing canvas, keeps strokes for replay
-  MirrorServer.kt        TCP server + mDNS announcement
+  MirrorConnection.kt    TCP client: connects to the TV and sends strokes
+  Pairing.kt             reads the TV address from a scanned QR code
   Protocol.kt            JSON line messages
   Words.kt               built-in word list for Easy / Medium / Hard
 tv/     Android TV / Google TV viewer app (Kotlin, Android views)
-  MainActivity.kt        connect screen, receives and applies messages
-  TvDiscovery.kt         finds the phone with mDNS
-  MirrorClient.kt        TCP client
+  MainActivity.kt        QR pairing screen, receives and applies messages
+  TvServer.kt            TCP server for the phone connection
+  Pairing.kt             builds the QR content from the TV's Wi-Fi address
+  QrCode.kt              makes the QR bitmap
   MirrorView.kt          draws the mirrored strokes
 .github/workflows/android-build.yml   builds both APKs and uploads them
 ```
@@ -116,9 +123,10 @@ tv/     Android TV / Google TV viewer app (Kotlin, Android views)
 ## Known limits of the prototype
 
 - Needs a normal home Wi-Fi network where the phone and TV can reach each other.
-- One TV at a time. No password or pairing, so anyone on the network could
-  connect.
-- No line-width picker, no timer, no teams or scores.
+- The phone needs a camera and camera permission to scan the QR code.
+- The QR code only shares the TV's address. It is not a password, so someone
+  else on the same Wi-Fi who knows the address could connect.
+- One phone at a time. No line-width picker, no timer, no teams or scores.
 - Words come from a fixed built-in list.
 - Android 17 will ask apps for a local network permission. This prototype
   targets Android 15 (SDK 35), which does not need it.

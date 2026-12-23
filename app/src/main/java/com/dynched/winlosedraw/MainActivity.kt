@@ -1,10 +1,14 @@
 package com.dynched.winlosedraw
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,46 +39,58 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var server: MirrorServer
+    private lateinit var connection: MirrorConnection
     private var drawingView: PhoneDrawingView? = null
 
     private val tvConnected = mutableStateOf(false)
+    private val connectionMessage = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
 
-        server = MirrorServer(
-            context = applicationContext,
+        connection = MirrorConnection(
             aspectProvider = { drawingView?.aspect() ?: 1f },
             snapshotProvider = { drawingView?.snapshotLines() ?: emptyList() },
-            onStatus = { connected, _ ->
-                runOnUiThread { tvConnected.value = connected }
+            onStatus = { connected ->
+                runOnUiThread {
+                    tvConnected.value = connected
+                    if (connected) connectionMessage.value = null
+                }
+            },
+            onError = { message ->
+                runOnUiThread {
+                    tvConnected.value = false
+                    connectionMessage.value = message
+                }
             }
         )
 
         setContent {
             DrawingScreen(
-                server = server,
+                connection = connection,
                 tvConnected = tvConnected.value,
+                connectionMessage = connectionMessage.value,
                 onDrawingViewReady = { drawingView = it }
             )
         }
-
-        server.start()
     }
 
     override fun onDestroy() {
-        server.stop()
+        connection.disconnect()
         super.onDestroy()
     }
 }
@@ -84,6 +100,7 @@ private val PanelColor = Color(0xFF1B202B)
 private val AccentColor = Color(0xFFFFC857)
 private val MutedColor = Color(0xFF8A93A6)
 private val PaperColor = Color(0xFFFFFDF7)
+private val ErrorColor = Color(0xFFFFB4A9)
 
 private val BrushColors = listOf(
     "#1E88E5", // blue
@@ -94,12 +111,22 @@ private val BrushColors = listOf(
     "#111111"  // black
 )
 
+private fun scannerOptions(): ScanOptions = ScanOptions()
+    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+    .setPrompt("Scan the QR code on the TV")
+    .setBeepEnabled(false)
+    .setOrientationLocked(false)
+    .setBarcodeImageEnabled(false)
+
 @Composable
 private fun DrawingScreen(
-    server: MirrorServer,
+    connection: MirrorConnection,
     tvConnected: Boolean,
+    connectionMessage: String?,
     onDrawingViewReady: (PhoneDrawingView) -> Unit
 ) {
+    val context = LocalContext.current
+
     var difficulty by remember { mutableStateOf(Difficulty.EASY) }
     val indices = remember { mutableStateMapOf<Difficulty, Int>() }
     val words = remember(difficulty) { Words.forDifficulty(difficulty) }
@@ -108,8 +135,42 @@ private fun DrawingScreen(
     var colorHex by remember { mutableStateOf(BrushColors.first()) }
     var eraserMode by remember { mutableStateOf(false) }
     var drawingView by remember { mutableStateOf<PhoneDrawingView?>(null) }
-    // Read on each recomposition so a Wi-Fi change shows up without a restart.
-    val localAddress = MirrorServer.localAddresses().firstOrNull() ?: "no Wi-Fi address"
+    var scanMessage by remember { mutableStateOf<String?>(null) }
+
+    // Result of the QR scanner (zxing-android-embedded).
+    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents
+        if (!contents.isNullOrBlank()) {
+            val endpoint = Pairing.parse(contents)
+            if (endpoint == null) {
+                scanMessage = "That QR code is not a Win Lose Draw TV code."
+            } else {
+                scanMessage = null
+                connection.connect(endpoint.first, endpoint.second)
+            }
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            scanLauncher.launch(scannerOptions())
+        } else {
+            scanMessage = "Camera permission is needed to scan the TV's QR code."
+        }
+    }
+
+    val startScan: () -> Unit = {
+        scanMessage = null
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            scanLauncher.launch(scannerOptions())
+        } else {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -176,6 +237,27 @@ private fun DrawingScreen(
 
         Spacer(Modifier.height(8.dp))
 
+        // TV connection: scan the QR code shown on the TV
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ConnectionBadge(connected = tvConnected)
+            Spacer(Modifier.weight(1f))
+            ActionButton(
+                label = "Scan QR",
+                primary = !tvConnected,
+                onClick = startScan
+            )
+        }
+        Text(
+            text = scanMessage ?: connectionMessage ?: "",
+            color = ErrorColor,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(top = 3.dp)
+                .height(17.dp)
+        )
+
         // Drawing surface
         Box(
             modifier = Modifier
@@ -185,33 +267,33 @@ private fun DrawingScreen(
                 .background(PaperColor)
         ) {
             AndroidView(
-                factory = { context ->
-                    PhoneDrawingView(context).also { view ->
+                factory = { ctx ->
+                    PhoneDrawingView(ctx).also { view ->
                         view.setBrushColor(android.graphics.Color.parseColor(colorHex))
                         view.setEraser(eraserMode)
                         view.listener = object : PhoneDrawingView.Listener {
                             override fun onStrokeStart(id: Int, x: Float, y: Float, colorHex: String, width: Float) {
-                                server.sendLine(Protocol.strokeStart(id, x, y, colorHex, width))
+                                connection.sendLine(Protocol.strokeStart(id, x, y, colorHex, width))
                             }
 
                             override fun onStrokeMove(id: Int, x: Float, y: Float) {
-                                server.sendLine(Protocol.strokeMove(id, x, y))
+                                connection.sendLine(Protocol.strokeMove(id, x, y))
                             }
 
                             override fun onStrokeEnd(id: Int) {
-                                server.sendLine(Protocol.strokeEnd(id))
+                                connection.sendLine(Protocol.strokeEnd(id))
                             }
 
                             override fun onCleared() {
-                                server.sendLine(Protocol.clear())
+                                connection.sendLine(Protocol.clear())
                             }
 
                             override fun onUndo(id: Int) {
-                                server.sendLine(Protocol.undo(id))
+                                connection.sendLine(Protocol.undo(id))
                             }
 
                             override fun onCanvasShapeChanged(aspect: Float) {
-                                server.sendLine(Protocol.shape(aspect))
+                                connection.sendLine(Protocol.shape(aspect))
                             }
                         }
                         drawingView = view
@@ -228,7 +310,7 @@ private fun DrawingScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        // Brush colors, TV status and how the TV can find this phone
+        // Brush colors
         Row(verticalAlignment = Alignment.CenterVertically) {
             BrushColors.forEach { hex ->
                 PaletteDot(
@@ -242,16 +324,12 @@ private fun DrawingScreen(
                 )
             }
             Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End) {
-                ConnectionBadge(connected = tvConnected)
-                Text(
-                    text = "IP $localAddress:${MirrorServer.PORT}",
-                    color = MutedColor,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = if (tvConnected) "Drawing to TV" else "Not connected",
+                color = MutedColor,
+                fontSize = 10.sp,
+                maxLines = 1
+            )
         }
     }
 }
@@ -307,15 +385,15 @@ private fun ConnectionBadge(connected: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(10.dp)
                 .clip(CircleShape)
                 .background(if (connected) Color(0xFF43A047) else Color(0xFFFB8C00))
         )
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
-            text = if (connected) "TV connected" else "TV waiting…",
+            text = if (connected) "TV connected" else "No TV connected",
             color = if (connected) Color(0xFFB7F0B9) else MutedColor,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
