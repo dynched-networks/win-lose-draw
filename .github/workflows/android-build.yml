@@ -11,6 +11,7 @@ jobs:
     name: Build phone and TV APKs
     runs-on:
       group: generic
+    timeout-minutes: 30
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -24,8 +25,29 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Shows if the runner can reach the hosts that Gradle needs, and how fast.
+      - name: Check runner and network
+        run: |
+          set -x
+          whoami
+          nproc
+          free -m
+          df -h .
+          java -version
+          for url in \
+            https://services.gradle.org/distributions/ \
+            https://plugins.gradle.org/m2/ \
+            https://dl.google.com/dl/android/maven2/ \
+            https://repo.maven.apache.org/maven2/ ; do
+            echo "Probe $url"
+            curl -sS -o /dev/null -I -w "HTTP %{http_code} in %{time_total}s\n" --max-time 20 "$url" || echo "FAILED $url"
+          done
+
+      # --no-daemon avoids a stuck daemon startup on the self-hosted runner.
+      # --info prints each download so a slow step is easy to see.
       - name: Build debug APKs
-        run: ./gradlew assembleDebug --stacktrace
+        timeout-minutes: 20
+        run: ./gradlew assembleDebug --stacktrace --console=plain --info --no-daemon
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
