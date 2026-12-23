@@ -64,17 +64,24 @@ the artifact **win-lose-draw-apks**:
 
 Open the workflow run, download the artifact, unzip it, then install the APKs.
 
-To publish a downloadable GitHub Release, push a version tag:
+Every green build on `main` publishes a GitHub Release by itself, with both
+APKs attached. Its tag is the app version plus the workflow run number, for
+example **v0.1.0-build.42**, and it is marked as a pre-release. This is how you
+get a permanent download link without doing anything extra.
+
+For a named version, push a version tag instead:
 
 ```bash
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The workflow builds both APKs and creates the release **Win Lose Draw v0.1.0**
-with `app-debug.apk` and `tv-debug.apk` attached. Pushing the same tag again
-updates the release. These are debug APKs signed with the Android debug key,
-which is fine for family testing but not for store publishing.
+That creates the full release **Win Lose Draw v0.1.0** (not a pre-release)
+with the same two APKs attached. Pull requests and other branches build and
+upload the workflow artifact only; they do not create releases.
+
+Release APKs are debug builds signed with the Android debug key. That is fine
+for family testing but not for store publishing.
 
 The workflow runs on the self-hosted runner group `generic`. It sets up JDK 17
 and, when the runner has no Android SDK, installs the SDK command-line tools
