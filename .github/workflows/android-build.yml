@@ -22,6 +22,36 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # The self-hosted runner has no Android SDK, so install the command-line
+      # tools and the packages the build needs. An existing SDK is reused when
+      # ANDROID_HOME or ANDROID_SDK_ROOT is already set on the runner.
+      - name: Set up Android SDK
+        run: |
+          set -eu
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "Using Android SDK at $SDK"
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$MANAGER" ]; then
+            echo "Installing Android command-line tools into $SDK"
+            if ! command -v unzip >/dev/null; then
+              echo "unzip is required to install the Android SDK"
+              exit 1
+            fi
+            TMP="${RUNNER_TEMP:-/tmp}"
+            mkdir -p "$SDK/cmdline-tools"
+            curl -fsSL --retry 3 -o "$TMP/cmdline-tools.zip" \
+              "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            unzip -q -o "$TMP/cmdline-tools.zip" -d "$SDK/cmdline-tools"
+            rm -rf "$SDK/cmdline-tools/latest"
+            mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+            rm -f "$TMP/cmdline-tools.zip"
+          fi
+          # "yes" stops early when sdkmanager closes the pipe, so ignore its status.
+          yes | "$MANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$MANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -34,6 +64,7 @@ jobs:
           free -m
           df -h .
           java -version
+          echo "ANDROID_HOME=${ANDROID_HOME:-}"
           for url in \
             https://services.gradle.org/distributions/ \
             https://plugins.gradle.org/m2/ \
@@ -43,11 +74,9 @@ jobs:
             curl -sS -o /dev/null -I -w "HTTP %{http_code} in %{time_total}s\n" --max-time 20 "$url" || echo "FAILED $url"
           done
 
-      # --no-daemon avoids a stuck daemon startup on the self-hosted runner.
-      # --info prints each download so a slow step is easy to see.
       - name: Build debug APKs
         timeout-minutes: 20
-        run: ./gradlew assembleDebug --stacktrace --console=plain --info --no-daemon
+        run: ./gradlew assembleDebug --stacktrace --console=plain --no-daemon
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4

@@ -63,6 +63,11 @@ the artifact **win-lose-draw-apks**:
 - `tv-debug.apk` — TV viewer app
 
 Open the workflow run, download the artifact, unzip it, then install the APKs.
+The workflow runs on the self-hosted runner group `generic`. It sets up JDK 17
+and, when the runner has no Android SDK, installs the SDK command-line tools
+plus platform 35 and build-tools 35.0.0 into `$HOME/android-sdk`. To use an SDK
+that is already on the runner, set `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) in the
+runner environment.
 
 ### On your own computer
 
