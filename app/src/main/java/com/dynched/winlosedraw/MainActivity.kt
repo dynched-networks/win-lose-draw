@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +47,6 @@ class MainActivity : ComponentActivity() {
     private var drawingView: PhoneDrawingView? = null
 
     private val tvConnected = mutableStateOf(false)
-    private val tvAddress = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,11 +57,8 @@ class MainActivity : ComponentActivity() {
             context = applicationContext,
             aspectProvider = { drawingView?.aspect() ?: 1f },
             snapshotProvider = { drawingView?.snapshotLines() ?: emptyList() },
-            onStatus = { connected, address ->
-                runOnUiThread {
-                    tvConnected.value = connected
-                    tvAddress.value = address
-                }
+            onStatus = { connected, _ ->
+                runOnUiThread { tvConnected.value = connected }
             }
         )
 
@@ -69,7 +66,6 @@ class MainActivity : ComponentActivity() {
             DrawingScreen(
                 server = server,
                 tvConnected = tvConnected.value,
-                tvAddress = tvAddress.value,
                 onDrawingViewReady = { drawingView = it }
             )
         }
@@ -102,7 +98,6 @@ private val BrushColors = listOf(
 private fun DrawingScreen(
     server: MirrorServer,
     tvConnected: Boolean,
-    tvAddress: String?,
     onDrawingViewReady: (PhoneDrawingView) -> Unit
 ) {
     var difficulty by remember { mutableStateOf(Difficulty.EASY) }
@@ -111,6 +106,7 @@ private fun DrawingScreen(
     val index = indices[difficulty] ?: 0
     val word = words[index % words.size]
     var colorHex by remember { mutableStateOf(BrushColors.first()) }
+    var eraserMode by remember { mutableStateOf(false) }
     var drawingView by remember { mutableStateOf<PhoneDrawingView?>(null) }
     // Read on each recomposition so a Wi-Fi change shows up without a restart.
     val localAddress = MirrorServer.localAddresses().firstOrNull() ?: "no Wi-Fi address"
@@ -151,21 +147,31 @@ private fun DrawingScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        // Actions + TV status
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Actions
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             ActionButton(
                 label = "Next idea",
                 primary = true,
                 onClick = { indices[difficulty] = (index + 1) % words.size }
             )
-            Spacer(Modifier.width(8.dp))
+            ActionButton(
+                label = "Undo",
+                primary = false,
+                onClick = { drawingView?.undo() }
+            )
+            ActionButton(
+                label = if (eraserMode) "Erasing" else "Erase",
+                primary = eraserMode,
+                onClick = { eraserMode = !eraserMode }
+            )
             ActionButton(
                 label = "Clear",
                 primary = false,
                 onClick = { drawingView?.clear() }
             )
-            Spacer(Modifier.weight(1f))
-            ConnectionBadge(connected = tvConnected, address = tvAddress)
         }
 
         Spacer(Modifier.height(8.dp))
@@ -182,6 +188,7 @@ private fun DrawingScreen(
                 factory = { context ->
                     PhoneDrawingView(context).also { view ->
                         view.setBrushColor(android.graphics.Color.parseColor(colorHex))
+                        view.setEraser(eraserMode)
                         view.listener = object : PhoneDrawingView.Listener {
                             override fun onStrokeStart(id: Int, x: Float, y: Float, colorHex: String, width: Float) {
                                 server.sendLine(Protocol.strokeStart(id, x, y, colorHex, width))
@@ -199,6 +206,10 @@ private fun DrawingScreen(
                                 server.sendLine(Protocol.clear())
                             }
 
+                            override fun onUndo(id: Int) {
+                                server.sendLine(Protocol.undo(id))
+                            }
+
                             override fun onCanvasShapeChanged(aspect: Float) {
                                 server.sendLine(Protocol.shape(aspect))
                             }
@@ -209,6 +220,7 @@ private fun DrawingScreen(
                 },
                 update = { view ->
                     view.setBrushColor(android.graphics.Color.parseColor(colorHex))
+                    view.setEraser(eraserMode)
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -216,23 +228,30 @@ private fun DrawingScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        // Brush colors + how the TV can find this phone
+        // Brush colors, TV status and how the TV can find this phone
         Row(verticalAlignment = Alignment.CenterVertically) {
             BrushColors.forEach { hex ->
                 PaletteDot(
                     hex = hex,
-                    selected = hex == colorHex,
-                    onClick = { colorHex = hex }
+                    selected = !eraserMode && hex == colorHex,
+                    dimmed = eraserMode,
+                    onClick = {
+                        colorHex = hex
+                        eraserMode = false
+                    }
                 )
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                text = "IP $localAddress:${MirrorServer.PORT}",
-                color = MutedColor,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                ConnectionBadge(connected = tvConnected)
+                Text(
+                    text = "IP $localAddress:${MirrorServer.PORT}",
+                    color = MutedColor,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -276,27 +295,27 @@ private fun ActionButton(
         Text(
             text = label,
             color = if (primary) Color(0xFF10131A) else Color.White,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
         )
     }
 }
 
 @Composable
-private fun ConnectionBadge(connected: Boolean, address: String?) {
+private fun ConnectionBadge(connected: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(10.dp)
+                .size(8.dp)
                 .clip(CircleShape)
                 .background(if (connected) Color(0xFF43A047) else Color(0xFFFB8C00))
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
-            text = if (connected) "TV connected" else "Waiting for TV…",
+            text = if (connected) "TV connected" else "TV waiting…",
             color = if (connected) Color(0xFFB7F0B9) else MutedColor,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
@@ -304,11 +323,17 @@ private fun ConnectionBadge(connected: Boolean, address: String?) {
 }
 
 @Composable
-private fun PaletteDot(hex: String, selected: Boolean, onClick: () -> Unit) {
+private fun PaletteDot(
+    hex: String,
+    selected: Boolean,
+    dimmed: Boolean,
+    onClick: () -> Unit
+) {
     Box(
         modifier = Modifier
-            .padding(end = 6.dp)
-            .size(30.dp)
+            .padding(end = 4.dp)
+            .size(28.dp)
+            .alpha(if (dimmed) 0.35f else 1f)
             .clip(CircleShape)
             .background(Color(android.graphics.Color.parseColor(hex)))
             .border(

@@ -187,6 +187,8 @@ class MainActivity : Activity(), MirrorClient.Listener {
 
             "u" -> mirrorView.penUp(message.optInt("id"))
 
+            "undo" -> mirrorView.undo(message.optInt("id", -1))
+
             "c" -> mirrorView.clear()
         }
     }

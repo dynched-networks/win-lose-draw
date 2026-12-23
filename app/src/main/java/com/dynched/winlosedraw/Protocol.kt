@@ -15,7 +15,11 @@ import kotlin.math.roundToLong
  *   down   {"t":"d","id":1,"x":0.1,"y":0.2,"c":"#1E88E5","w":0.012}
  *   move   {"t":"m","id":1,"x":0.11,"y":0.21}
  *   up     {"t":"u","id":1}
+ *   undo   {"t":"undo","id":1}
  *   clear  {"t":"c"}
+ *
+ * An eraser stroke is a normal stroke with c = "#FFFDF7" (the paper color)
+ * and a wider w, so replay and undo work the same way for pen and eraser.
  */
 object Protocol {
 
@@ -54,6 +58,12 @@ object Protocol {
 
     fun strokeEnd(id: Int): String = JSONObject()
         .put("t", "u")
+        .put("id", id)
+        .toString()
+
+    /** Remove the most recent stroke (pen or eraser) on the TV. */
+    fun undo(id: Int): String = JSONObject()
+        .put("t", "undo")
         .put("id", id)
         .toString()
 

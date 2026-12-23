@@ -24,7 +24,15 @@ class PhoneDrawingView @JvmOverloads constructor(
         fun onStrokeMove(id: Int, x: Float, y: Float)
         fun onStrokeEnd(id: Int)
         fun onCleared()
+        fun onUndo(id: Int)
         fun onCanvasShapeChanged(aspect: Float)
+    }
+
+    companion object {
+        /** Same color as the paper, so an eraser stroke can simply paint over. */
+        const val PAPER_HEX = "#FFFDF7"
+        const val PEN_WIDTH = 0.012f
+        const val ERASER_WIDTH = 0.045f
     }
 
     private class Stroke(
@@ -44,15 +52,19 @@ class PhoneDrawingView @JvmOverloads constructor(
     var brushColorHex: String = "#1E88E5"
         private set
 
-    /** Brush width as a fraction of the canvas width. */
-    var brushWidth: Float = 0.012f
+    /** Pen width as a fraction of the canvas width. */
+    var brushWidth: Float = PEN_WIDTH
+
+    /** When true, new strokes paint with the paper color at a wider size. */
+    var eraserMode: Boolean = false
+        private set
 
     private val strokes = ArrayList<Stroke>()
     private var active: Stroke? = null
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var nextId = 1
 
-    private val paperColor = Color.parseColor("#FFFDF7")
+    private val paperColor = Color.parseColor(PAPER_HEX)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -62,9 +74,29 @@ class PhoneDrawingView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
 
-    /** Set the current brush color. */
+    /** Set the current pen color. */
     fun setBrushColor(color: Int) {
         brushColorHex = String.format(Locale.US, "#%06X", 0xFFFFFF and color)
+    }
+
+    /** Switch between the pen and the eraser. The pen color is kept. */
+    fun setEraser(enabled: Boolean) {
+        eraserMode = enabled
+    }
+
+    /** Remove the last stroke (pen or eraser) and tell the listener. */
+    fun undo() {
+        val removedId: Int
+        synchronized(strokes) {
+            if (strokes.isEmpty()) return
+            removedId = strokes.removeAt(strokes.size - 1).id
+        }
+        if (active?.id == removedId) {
+            active = null
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+        }
+        invalidate()
+        listener?.onUndo(removedId)
     }
 
     /** Canvas width / height, or 1 until the view is laid out. */
@@ -194,11 +226,12 @@ class PhoneDrawingView @JvmOverloads constructor(
     private fun startStroke(x: Float, y: Float, w: Float, h: Float) {
         val nx = x / w
         val ny = y / h
+        val erasing = eraserMode
         val stroke = Stroke(
             id = nextId++,
-            color = Color.parseColor(brushColorHex),
-            colorHex = brushColorHex,
-            width = brushWidth,
+            color = if (erasing) paperColor else Color.parseColor(brushColorHex),
+            colorHex = if (erasing) PAPER_HEX else brushColorHex,
+            width = if (erasing) ERASER_WIDTH else brushWidth,
             xs = ArrayList<Float>().apply { add(nx) },
             ys = ArrayList<Float>().apply { add(ny) }
         )

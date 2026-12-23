@@ -3,7 +3,8 @@
 A family drawing game in the style of *Win, Lose or Draw*.
 
 - **Phone / tablet app** (`app`): shows a word to draw, with Easy / Medium / Hard
-  levels and a **Next idea** button. You draw with your finger.
+  levels and a **Next idea** button. You draw with your finger, use **Erase**
+  for the eraser, and **Undo** to remove the last stroke.
 - **Android TV / Google TV app** (`tv`): shows the drawing live on the big
   screen so everyone else can guess. The TV never shows the word.
 
@@ -34,7 +35,14 @@ Messages, one per line:
 | `{"t":"d","id":1,"x":0.1,"y":0.2,"c":"#1E88E5","w":0.012}` | Pen down. `c` is the color, `w` is the line width as a fraction of the canvas width. |
 | `{"t":"m","id":1,"x":0.11,"y":0.21}` | Pen moved. |
 | `{"t":"u","id":1}` | Pen up. |
+| `{"t":"undo","id":1}` | Remove the most recent stroke (pen or eraser). |
 | `{"t":"c"}` | Clear the drawing. |
+
+An eraser stroke is a normal stroke with color `#FFFDF7` (the paper color) and a
+wider line (`w` about `0.045`). The TV draws it like any other stroke, so the
+eraser and **Undo** work the same way as the pen, including in the replay that
+a TV gets when it connects in the middle of a drawing. **Undo** removes the
+last stroke of either kind.
 
 Only one TV at a time is supported for now.
 
@@ -80,7 +88,8 @@ You can also copy the APKs to the devices and open them with a file manager
    Wi-Fi or networks that block devices from talking to each other.
 2. Open **Win Lose Draw TV** on the TV. It shows "Looking for a drawing phone…".
 3. Open **Win Lose Draw** on the phone. Pick Easy, Medium or Hard and tap
-   **Next idea** until you like the word. Only the drawer should see the phone.
+   **Next idea** until you like the word. Use **Erase** to rub out and **Undo**
+   to remove the last stroke. Only the drawer should see the phone.
 4. The TV connects by itself and the drawing appears as you draw. The phone
    badge changes to **TV connected**.
 5. If the TV does not connect on its own, read the address at the bottom of the
@@ -109,7 +118,7 @@ tv/     Android TV / Google TV viewer app (Kotlin, Android views)
 - Needs a normal home Wi-Fi network where the phone and TV can reach each other.
 - One TV at a time. No password or pairing, so anyone on the network could
   connect.
-- No undo, no eraser, no line-width picker, no timer, no teams or scores.
+- No line-width picker, no timer, no teams or scores.
 - Words come from a fixed built-in list.
 - Android 17 will ask apps for a local network permission. This prototype
   targets Android 15 (SDK 35), which does not need it.

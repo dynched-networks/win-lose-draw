@@ -40,6 +40,7 @@ class MirrorView @JvmOverloads constructor(
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
+    // Must match PhoneDrawingView.PAPER_HEX so eraser strokes hide the paper.
     private val paperPaint = Paint().apply { color = Color.parseColor("#FFFDF7") }
     private val backgroundPaint = Paint().apply { color = Color.parseColor("#0E1016") }
     private val contentRect = RectF()
@@ -83,6 +84,14 @@ class MirrorView @JvmOverloads constructor(
 
     fun penUp(id: Int) {
         // Nothing to finish: the path is already complete.
+    }
+
+    /** Remove the most recent stroke if it is the one the phone removed. */
+    fun undo(id: Int) {
+        val lastId = strokes.keys.lastOrNull() ?: return
+        if (lastId != id) return
+        strokes.remove(lastId)
+        invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
