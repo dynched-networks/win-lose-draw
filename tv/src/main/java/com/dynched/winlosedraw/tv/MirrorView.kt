@@ -46,8 +46,14 @@ class MirrorView @JvmOverloads constructor(
 
     /** Start a new session: clear the canvas and set the phone canvas aspect. */
     fun reset(phoneAspect: Float) {
-        if (phoneAspect in 0.05f..20f) aspect = phoneAspect
+        setAspect(phoneAspect)
         strokes.clear()
+        invalidate()
+    }
+
+    /** Phone canvas shape changed (for example after rotation). Keep the drawing. */
+    fun setAspect(phoneAspect: Float) {
+        if (phoneAspect in 0.05f..20f) aspect = phoneAspect
         invalidate()
     }
 

@@ -166,6 +166,11 @@ class MainActivity : Activity(), MirrorClient.Listener {
                 mirrorView.reset(aspect)
             }
 
+            "shape" -> {
+                val aspect = message.optDouble("aspect", 4.0 / 3.0).toFloat()
+                mirrorView.setAspect(aspect)
+            }
+
             "d" -> mirrorView.penDown(
                 id = message.optInt("id"),
                 x = message.optDouble("x", 0.0).toFloat(),

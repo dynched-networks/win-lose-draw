@@ -198,6 +198,10 @@ private fun DrawingScreen(
                             override fun onCleared() {
                                 server.sendLine(Protocol.clear())
                             }
+
+                            override fun onCanvasShapeChanged(aspect: Float) {
+                                server.sendLine(Protocol.shape(aspect))
+                            }
                         }
                         drawingView = view
                         onDrawingViewReady(view)

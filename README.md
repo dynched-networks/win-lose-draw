@@ -30,6 +30,7 @@ Messages, one per line:
 | Message | Meaning |
 | --- | --- |
 | `{"t":"hello","v":1,"aspect":0.75}` | Session start. `aspect` is the phone canvas width / height. |
+| `{"t":"shape","aspect":1.3333}` | The phone canvas changed shape, for example after rotation. The TV keeps the drawing and only changes the picture area shape. |
 | `{"t":"d","id":1,"x":0.1,"y":0.2,"c":"#1E88E5","w":0.012}` | Pen down. `c` is the color, `w` is the line width as a fraction of the canvas width. |
 | `{"t":"m","id":1,"x":0.11,"y":0.21}` | Pen moved. |
 | `{"t":"u","id":1}` | Pen up. |
@@ -110,7 +111,5 @@ tv/     Android TV / Google TV viewer app (Kotlin, Android views)
   connect.
 - No undo, no eraser, no line-width picker, no timer, no teams or scores.
 - Words come from a fixed built-in list.
-- If the phone changes orientation, the TV keeps the old canvas shape until the
-  next connection. Press **Clear** to start again, or reconnect the TV.
 - Android 17 will ask apps for a local network permission. This prototype
   targets Android 15 (SDK 35), which does not need it.

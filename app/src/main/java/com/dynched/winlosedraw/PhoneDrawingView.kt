@@ -24,6 +24,7 @@ class PhoneDrawingView @JvmOverloads constructor(
         fun onStrokeMove(id: Int, x: Float, y: Float)
         fun onStrokeEnd(id: Int)
         fun onCleared()
+        fun onCanvasShapeChanged(aspect: Float)
     }
 
     private class Stroke(
@@ -80,18 +81,23 @@ class PhoneDrawingView @JvmOverloads constructor(
         listener?.onCleared()
     }
 
-    /** Protocol lines that redraw the current picture on a newly connected TV. */
+    /**
+     * Protocol lines that redraw the current picture on a newly connected TV.
+     * Built while holding the stroke lock so a stroke that is being drawn at
+     * the same moment cannot change the point lists mid-replay. The server
+     * already holds its own lock, so live events wait until this replay is sent.
+     */
     fun snapshotLines(): List<String> {
-        val copy: List<Stroke>
-        synchronized(strokes) { copy = ArrayList(strokes) }
         val lines = ArrayList<String>()
-        for (s in copy) {
-            if (s.xs.isEmpty()) continue
-            lines.add(Protocol.strokeStart(s.id, s.xs[0], s.ys[0], s.colorHex, s.width))
-            for (i in 1 until s.xs.size) {
-                lines.add(Protocol.strokeMove(s.id, s.xs[i], s.ys[i]))
+        synchronized(strokes) {
+            for (s in strokes) {
+                if (s.xs.isEmpty()) continue
+                lines.add(Protocol.strokeStart(s.id, s.xs[0], s.ys[0], s.colorHex, s.width))
+                for (i in 1 until s.xs.size) {
+                    lines.add(Protocol.strokeMove(s.id, s.xs[i], s.ys[i]))
+                }
+                lines.add(Protocol.strokeEnd(s.id))
             }
-            lines.add(Protocol.strokeEnd(s.id))
         }
         return lines
     }
@@ -101,6 +107,13 @@ class PhoneDrawingView @JvmOverloads constructor(
         val copy: List<Stroke>
         synchronized(strokes) { copy = ArrayList(strokes) }
         for (s in copy) rebuildPath(s, w.toFloat(), h.toFloat())
+
+        // Tell the TV when the canvas shape changes (for example after rotation).
+        if (oldw > 0 && oldh > 0 && w > 0 && h > 0) {
+            val oldAspect = oldw.toFloat() / oldh.toFloat()
+            val newAspect = w.toFloat() / h.toFloat()
+            if (oldAspect != newAspect) listener?.onCanvasShapeChanged(newAspect)
+        }
     }
 
     private fun rebuildPath(stroke: Stroke, w: Float, h: Float) {

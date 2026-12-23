@@ -11,6 +11,7 @@ import kotlin.math.roundToLong
  * y in 0..1 (top to bottom). Width is a fraction of the canvas width.
  *
  *   hello  {"t":"hello","v":1,"aspect":0.75}
+ *   shape  {"t":"shape","aspect":1.3333}
  *   down   {"t":"d","id":1,"x":0.1,"y":0.2,"c":"#1E88E5","w":0.012}
  *   move   {"t":"m","id":1,"x":0.11,"y":0.21}
  *   up     {"t":"u","id":1}
@@ -26,6 +27,12 @@ object Protocol {
     fun hello(aspect: Float): String = JSONObject()
         .put("t", "hello")
         .put("v", VERSION)
+        .put("aspect", round4(aspect))
+        .toString()
+
+    /** Canvas shape changed (for example after rotation); keep the drawing. */
+    fun shape(aspect: Float): String = JSONObject()
+        .put("t", "shape")
         .put("aspect", round4(aspect))
         .toString()
 
