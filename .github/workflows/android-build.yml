@@ -9,7 +9,8 @@ on:
 jobs:
   build:
     name: Build phone and TV APKs
-    runs-on: ubuntu-latest
+    runs-on:
+      group: generic
     steps:
       - name: Check out code
         uses: actions/checkout@v4
