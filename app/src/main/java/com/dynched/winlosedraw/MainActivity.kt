@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -107,16 +109,21 @@ private val BrushColors = listOf(
     "#111111"  // black
 )
 
-// Background choices: light paper, dark board, chalkboard and blueprint.
+// Background choices: paper, off white, tan, gray, sky blue, dark board,
+// green chalkboard and blueprint blue.
 private val PaperColors = listOf(
     PhoneDrawingView.PAPER_HEX,
+    "#F2ECDE",
+    "#D2B48C",
+    "#B8C0CC",
+    "#BFD9E8",
     PhoneDrawingView.DARK_PAPER_HEX,
     "#1F4033",
     "#0F2D4A"
 )
 
-// Pen widths as fractions of the canvas width.
-private val PenWidths = floatArrayOf(0.006f, 0.012f, 0.026f)
+// Pen widths as fractions of the canvas width. Thin is a very fine line.
+private val PenWidths = floatArrayOf(0.003f, 0.012f, 0.026f)
 private val PenSizeLabels = listOf("Thin", "Medium", "Thick")
 
 private fun isLightColor(hex: String): Boolean {
@@ -757,6 +764,7 @@ private fun PenSizeSelector(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BackgroundSelector(
     paperHex: String,
@@ -771,14 +779,21 @@ private fun BackgroundSelector(
             fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.width(4.dp))
-        PaperColors.forEach { hex ->
-            PaletteDot(
-                hex = hex,
-                selected = hex.equals(paperHex, ignoreCase = true),
-                dimmed = false,
-                size = 22.dp,
-                onClick = { onSelect(hex) }
-            )
+        // FlowRow lets the swatches wrap to a second row when the column is
+        // narrow, for example in landscape on a phone.
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            PaperColors.forEach { hex ->
+                PaletteDot(
+                    hex = hex,
+                    selected = hex.equals(paperHex, ignoreCase = true),
+                    dimmed = false,
+                    size = 20.dp,
+                    onClick = { onSelect(hex) }
+                )
+            }
         }
         Spacer(Modifier.width(2.dp))
         ActionButton(
