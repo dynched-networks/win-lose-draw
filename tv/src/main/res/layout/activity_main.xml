@@ -65,4 +65,21 @@
             android:textSize="14sp" />
 
     </LinearLayout>
+
+    <!-- Small update button in the corner; reachable with the TV remote. -->
+    <TextView
+        android:id="@+id/updateButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="16dp"
+        android:background="@drawable/update_button_bg"
+        android:clickable="true"
+        android:focusable="true"
+        android:paddingHorizontal="18dp"
+        android:paddingVertical="10dp"
+        android:text="Update"
+        android:textColor="@color/update_button_text"
+        android:textSize="15sp"
+        android:textStyle="bold" />
 </FrameLayout>

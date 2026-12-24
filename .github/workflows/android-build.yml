@@ -80,7 +80,7 @@ jobs:
 
       - name: Build debug APKs
         timeout-minutes: 20
-        run: ./gradlew assembleDebug --stacktrace --console=plain --no-daemon
+        run: ./gradlew assembleDebug -PversionCode=$((100000 + ${{ github.run_number }})) --stacktrace --console=plain --no-daemon
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
@@ -109,6 +109,18 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Release tag: $TAG"
 
+      # The apps read this small file from the release to see which build is
+      # newest. The version code matches the -PversionCode given to Gradle.
+      - name: Write update info
+        if: steps.release_meta.outputs.tag != ''
+        run: |
+          set -eu
+          VERSION=$(grep -m1 'versionName = ' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          CODE=$((100000 + ${{ github.run_number }}))
+          printf '{"versionCode": %d, "versionName": "%s", "tag": "%s"}\n' \
+            "$CODE" "$VERSION" "${{ steps.release_meta.outputs.tag }}" > update.json
+          cat update.json
+
       - name: Create GitHub Release
         if: steps.release_meta.outputs.tag != ''
         uses: softprops/action-gh-release@v2
@@ -122,3 +134,4 @@ jobs:
           files: |
             app/build/outputs/apk/debug/app-debug.apk
             tv/build/outputs/apk/debug/tv-debug.apk
+            update.json

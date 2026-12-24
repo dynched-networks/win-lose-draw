@@ -11,7 +11,8 @@ android {
         applicationId = "com.dynched.winlosedraw.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        // CI passes -PversionCode=100000+<run number> so every release is newer.
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
         versionName = "0.1.0"
     }
 
@@ -34,4 +35,6 @@ android {
 dependencies {
     // QR code generation only; the TV shows the code, the phone scans it.
     implementation(libs.zxing.core)
+    // FileProvider for sharing the downloaded update APK with the installer.
+    implementation(libs.androidx.core.ktx)
 }

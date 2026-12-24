@@ -129,6 +129,20 @@ You can also copy the APKs to the devices and open them with a file manager
 5. If the TV shows "not connected" or the connection drops, tap **Scan QR**
    again. The phone replays the whole drawing to the TV.
 
+## Updates
+
+Both apps have an update button: **Update app** on the phone and **Update** in
+the bottom-right corner on the TV (move the remote focus to it). Tap it to
+check GitHub Releases. If a newer build exists, the app asks you to confirm,
+downloads the APK for that device (phone or TV) and opens the Android install
+screen. Confirm the install to finish. On the first update, Android asks you
+to allow installs from the app: allow it, then tap Update again.
+
+The update check uses the public GitHub Releases of
+`dynched-networks/win-lose-draw`, so the repository must be public and the
+device needs internet access. Each release carries `update.json` with its
+version code, and the app compares that with its own version code.
+
 ## Project layout
 
 ```
@@ -136,6 +150,7 @@ app/    Phone / tablet drawing app (Kotlin, Jetpack Compose)
   MainActivity.kt        screen: word, difficulty, colors, buttons, Scan QR
   PhoneDrawingView.kt    touch drawing canvas, keeps strokes for replay
   MirrorConnection.kt    TCP client: connects to the TV and sends strokes
+  AppUpdater.kt          checks GitHub Releases, downloads the APK, opens install screen
   Pairing.kt             reads the TV address from a scanned QR code
   Protocol.kt            JSON line messages
   Words.kt               idea pools (Easy / Medium / Hard) and the random picker
@@ -146,6 +161,7 @@ tv/     Android TV / Google TV viewer app (Kotlin, Android views)
   TvServer.kt            TCP server for the phone connection
   Pairing.kt             builds the QR content from the TV's Wi-Fi address
   QrCode.kt              makes the QR bitmap
+  AppUpdater.kt          checks GitHub Releases, downloads the APK, opens install screen
   MirrorView.kt          draws the mirrored strokes
 .github/workflows/android-build.yml   builds both APKs and uploads them
 ```
@@ -159,5 +175,7 @@ tv/     Android TV / Google TV viewer app (Kotlin, Android views)
 - One phone at a time. No line-width picker, no timer, no teams or scores.
 - Words come from a fixed built-in list of about 3,000 ideas. There is no way
   to add your own ideas.
+- In-app updates need the GitHub repository to be public and an internet
+  connection. Android asks you to confirm each install.
 - Android 17 will ask apps for a local network permission. This prototype
   targets Android 15 (SDK 35), which does not need it.

@@ -30,9 +30,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,6 +118,13 @@ private fun scannerOptions(): ScanOptions = ScanOptions()
     .setOrientationLocked(false)
     .setBarcodeImageEnabled(false)
 
+private data class UpdateDialogState(
+    val title: String,
+    val message: String,
+    val busy: Boolean = false,
+    val release: UpdateRelease? = null
+)
+
 @Composable
 private fun DrawingScreen(
     session: DrawingSession,
@@ -134,6 +144,47 @@ private fun DrawingScreen(
     var eraserMode by rememberSaveable { mutableStateOf(false) }
     var drawingView by remember { mutableStateOf<PhoneDrawingView?>(null) }
     var scanMessage by remember { mutableStateOf<String?>(null) }
+    var updateDialog by remember { mutableStateOf<UpdateDialogState?>(null) }
+    val updater = remember {
+        AppUpdater(
+            context = context.applicationContext,
+            assetName = UPDATE_ASSET,
+            listener = object : AppUpdater.Listener {
+                override fun onUpdateChecking() {
+                    updateDialog = UpdateDialogState("Update", "Checking for updates…", busy = true)
+                }
+
+                override fun onUpdateAvailable(release: UpdateRelease, currentVersionName: String) {
+                    updateDialog = UpdateDialogState(
+                        title = "Update available",
+                        message = "New version: ${release.tag}\nYou have: $currentVersionName\n\nDownload it and open the install screen?",
+                        release = release
+                    )
+                }
+
+                override fun onUpdateUpToDate(currentVersionName: String) {
+                    updateDialog = UpdateDialogState("Update", "You have the newest version ($currentVersionName).")
+                }
+
+                override fun onUpdateDownloading(release: UpdateRelease) {
+                    updateDialog = UpdateDialogState("Update", "Downloading ${release.tag}…", busy = true)
+                }
+
+                override fun onUpdateInstalling() {
+                    updateDialog = null
+                }
+
+                override fun onUpdateNeedsPermission(message: String) {
+                    updateDialog = UpdateDialogState("Update", message)
+                }
+
+                override fun onUpdateError(message: String) {
+                    updateDialog = UpdateDialogState("Update", message)
+                }
+            }
+        )
+    }
+    DisposableEffect(updater) { onDispose { updater.shutdown() } }
 
     // Result of the QR scanner (zxing-android-embedded).
     val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
@@ -175,6 +226,7 @@ private fun DrawingScreen(
         next[difficulty.ordinal] = deck.next(difficulty, avoid = ideaWords[difficulty.ordinal])
         ideaWords = next
     }
+    val checkForUpdates: () -> Unit = { updater.check() }
     val undo: () -> Unit = { drawingView?.undo() }
     val toggleEraser: () -> Unit = { eraserMode = !eraserMode }
     val clear: () -> Unit = { drawingView?.clear() }
@@ -272,6 +324,14 @@ private fun DrawingScreen(
                         compact = true
                     )
                     MessageLine(text = message)
+                    ActionButton(
+                        label = "Update app",
+                        primary = false,
+                        onClick = checkForUpdates,
+                        modifier = Modifier.fillMaxWidth(),
+                        compact = true,
+                        fill = true
+                    )
                     BrushPaletteRow(
                         colorHex = colorHex,
                         eraserMode = eraserMode,
@@ -352,6 +412,15 @@ private fun DrawingScreen(
                         .fillMaxWidth()
                 )
 
+                ActionButton(
+                    label = "Update app",
+                    primary = false,
+                    onClick = checkForUpdates,
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = true,
+                    fill = true
+                )
+
                 // Drawing surface
                 DrawingCanvas(
                     modifier = Modifier
@@ -375,6 +444,34 @@ private fun DrawingScreen(
                 )
             }
         }
+    }
+
+    updateDialog?.let { dialog ->
+        AlertDialog(
+            onDismissRequest = { if (!dialog.busy) updateDialog = null },
+            title = { Text(dialog.title) },
+            text = { Text(dialog.message) },
+            confirmButton = {
+                when {
+                    dialog.release != null -> TextButton(onClick = {
+                        val release = dialog.release
+                        updateDialog = null
+                        updater.downloadAndInstall(release)
+                    }) {
+                        Text("Download and install")
+                    }
+
+                    !dialog.busy -> TextButton(onClick = { updateDialog = null }) {
+                        Text("OK")
+                    }
+                }
+            },
+            dismissButton = {
+                if (dialog.release != null) {
+                    TextButton(onClick = { updateDialog = null }) { Text("Later") }
+                }
+            }
+        )
     }
 }
 

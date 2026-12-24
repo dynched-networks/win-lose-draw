@@ -1,6 +1,7 @@
 package com.dynched.winlosedraw.tv
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -28,6 +29,50 @@ class MainActivity : Activity(), TvServer.Listener {
 
     private var server: TvServer? = null
     private var connected = false
+    private var updateButton: TextView? = null
+    private var updateDialog: AlertDialog? = null
+
+    private val updater: AppUpdater by lazy {
+        AppUpdater(
+            context = applicationContext,
+            assetName = UPDATE_ASSET,
+            listener = object : AppUpdater.Listener {
+                override fun onUpdateChecking() {
+                    showBusyDialog("Checking for updates…")
+                }
+
+                override fun onUpdateAvailable(release: UpdateRelease, currentVersionName: String) {
+                    showChoiceDialog(
+                        message = "New version: ${release.tag}\nYou have: $currentVersionName\n\nDownload it and open the install screen?",
+                        confirm = "Download and install",
+                        onConfirm = { updater.downloadAndInstall(release) },
+                        dismiss = "Later"
+                    )
+                }
+
+                override fun onUpdateUpToDate(currentVersionName: String) {
+                    showMessageDialog("You have the newest version ($currentVersionName).")
+                }
+
+                override fun onUpdateDownloading(release: UpdateRelease) {
+                    showBusyDialog("Downloading ${release.tag}…")
+                }
+
+                override fun onUpdateInstalling() {
+                    updateDialog?.dismiss()
+                    updateDialog = null
+                }
+
+                override fun onUpdateNeedsPermission(message: String) {
+                    showMessageDialog(message)
+                }
+
+                override fun onUpdateError(message: String) {
+                    showMessageDialog(message)
+                }
+            }
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +84,8 @@ class MainActivity : Activity(), TvServer.Listener {
         statusText = findViewById(R.id.statusText)
         qrImage = findViewById(R.id.qrImage)
         addressText = findViewById(R.id.addressText)
+        updateButton = findViewById(R.id.updateButton)
+        updateButton?.setOnClickListener { updater.check() }
 
         server = TvServer(listener = this)
     }
@@ -56,8 +103,49 @@ class MainActivity : Activity(), TvServer.Listener {
     }
 
     override fun onDestroy() {
+        updateDialog?.dismiss()
+        updateDialog = null
+        updater.shutdown()
         server?.stop()
         super.onDestroy()
+    }
+
+    // --- Update dialogs ---
+
+    private fun showMessageDialog(message: String) {
+        if (isFinishing || isDestroyed) return
+        updateDialog?.dismiss()
+        updateDialog = AlertDialog.Builder(this)
+            .setTitle("Update")
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun showBusyDialog(message: String) {
+        if (isFinishing || isDestroyed) return
+        updateDialog?.dismiss()
+        updateDialog = AlertDialog.Builder(this)
+            .setTitle("Update")
+            .setMessage(message)
+            .setCancelable(false)
+            .show()
+    }
+
+    private fun showChoiceDialog(
+        message: String,
+        confirm: String,
+        onConfirm: () -> Unit,
+        dismiss: String
+    ) {
+        if (isFinishing || isDestroyed) return
+        updateDialog?.dismiss()
+        updateDialog = AlertDialog.Builder(this)
+            .setTitle("Update")
+            .setMessage(message)
+            .setPositiveButton(confirm) { _, _ -> onConfirm() }
+            .setNegativeButton(dismiss, null)
+            .show()
     }
 
     /** Show the QR code with this TV's address (called whenever no phone is connected). */
