@@ -106,11 +106,12 @@ private val BrushColors = listOf(
     "#43A047", // green
     "#FB8C00", // orange
     "#8E24AA", // purple
-    "#111111"  // black
+    "#111111", // black
+    "#FFFFFF"  // white, for dark and black paper
 )
 
 // Background choices: paper, off white, tan, gray, sky blue, dark board,
-// green chalkboard and blueprint blue.
+// black, green chalkboard and blueprint blue.
 private val PaperColors = listOf(
     PhoneDrawingView.PAPER_HEX,
     "#F2ECDE",
@@ -118,6 +119,7 @@ private val PaperColors = listOf(
     "#B8C0CC",
     "#BFD9E8",
     PhoneDrawingView.DARK_PAPER_HEX,
+    "#000000",
     "#1F4033",
     "#0F2D4A"
 )
@@ -675,6 +677,7 @@ private fun MessageLine(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BrushPaletteRow(
     colorHex: String,
@@ -684,16 +687,23 @@ private fun BrushPaletteRow(
     showStatus: Boolean
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        BrushColors.forEach { hex ->
-            PaletteDot(
-                hex = hex,
-                selected = !eraserMode && hex == colorHex,
-                dimmed = eraserMode,
-                onClick = { onColor(hex) }
-            )
+        // FlowRow lets the dots wrap to a second row in a narrow column.
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            BrushColors.forEach { hex ->
+                PaletteDot(
+                    hex = hex,
+                    selected = !eraserMode && hex == colorHex,
+                    dimmed = eraserMode,
+                    size = 26.dp,
+                    onClick = { onColor(hex) }
+                )
+            }
         }
         if (showStatus) {
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = if (tvConnected) "Drawing to TV" else "Not connected",
                 color = MutedColor,
