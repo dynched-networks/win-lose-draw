@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -102,6 +103,11 @@ private val BrushColors = listOf(
     "#111111"  // black
 )
 
+private val ideaWordsSaver = listSaver<Array<String>, String>(
+    save = { it.toList() },
+    restore = { it.toTypedArray() }
+)
+
 private fun scannerOptions(): ScanOptions = ScanOptions()
     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
     .setPrompt("Scan the QR code on the TV")
@@ -117,12 +123,13 @@ private fun DrawingScreen(
     val context = LocalContext.current
     val connection = session.connection
 
+    val deck = (context.applicationContext as WinLoseDrawApp).wordDeck
     var difficulty by rememberSaveable { mutableStateOf(Difficulty.EASY) }
-    // Idea index for each difficulty, in Difficulty.entries order.
-    var indices by rememberSaveable { mutableStateOf(IntArray(Difficulty.entries.size)) }
-    val words = remember(difficulty) { Words.forDifficulty(difficulty) }
-    val index = indices[difficulty.ordinal] % words.size
-    val word = words[index]
+    // Current random idea for each difficulty, in Difficulty.entries order.
+    var ideaWords by rememberSaveable(stateSaver = ideaWordsSaver) {
+        mutableStateOf(Difficulty.entries.map { deck.next(it) }.toTypedArray())
+    }
+    val word = ideaWords[difficulty.ordinal]
     var colorHex by rememberSaveable { mutableStateOf(BrushColors.first()) }
     var eraserMode by rememberSaveable { mutableStateOf(false) }
     var drawingView by remember { mutableStateOf<PhoneDrawingView?>(null) }
@@ -164,9 +171,9 @@ private fun DrawingScreen(
     }
 
     val nextIdea: () -> Unit = {
-        val next = indices.copyOf()
-        next[difficulty.ordinal] = (index + 1) % words.size
-        indices = next
+        val next = ideaWords.copyOf()
+        next[difficulty.ordinal] = deck.next(difficulty, avoid = ideaWords[difficulty.ordinal])
+        ideaWords = next
     }
     val undo: () -> Unit = { drawingView?.undo() }
     val toggleEraser: () -> Unit = { eraserMode = !eraserMode }

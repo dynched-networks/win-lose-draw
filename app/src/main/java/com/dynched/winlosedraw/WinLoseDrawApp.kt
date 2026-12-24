@@ -8,6 +8,9 @@ class WinLoseDrawApp : Application() {
     lateinit var session: DrawingSession
         private set
 
+    /** Shuffled idea decks; kept here so rotation does not reset them. */
+    val wordDeck = WordDeck()
+
     override fun onCreate() {
         super.onCreate()
         session = DrawingSession()
