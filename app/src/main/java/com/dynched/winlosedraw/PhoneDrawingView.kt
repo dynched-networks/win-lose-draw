@@ -35,6 +35,35 @@ class PhoneDrawingView @JvmOverloads constructor(
         const val ERASER_WIDTH = 0.045f
     }
 
+    /** Plain copy of one stroke, so a drawing can outlive this view. */
+    class SavedStroke(
+        val id: Int,
+        val colorHex: String,
+        val width: Float,
+        val xs: FloatArray,
+        val ys: FloatArray
+    )
+
+    /** Plain copy of a whole drawing, plus the next stroke id. */
+    class SavedDrawing(
+        val nextId: Int,
+        val strokes: List<SavedStroke>
+    ) {
+        /** Protocol lines that redraw this picture on the TV. */
+        fun snapshotLines(): List<String> {
+            val lines = ArrayList<String>()
+            for (s in strokes) {
+                if (s.xs.isEmpty()) continue
+                lines.add(Protocol.strokeStart(s.id, s.xs[0], s.ys[0], s.colorHex, s.width))
+                for (i in 1 until s.xs.size) {
+                    lines.add(Protocol.strokeMove(s.id, s.xs[i], s.ys[i]))
+                }
+                lines.add(Protocol.strokeEnd(s.id))
+            }
+            return lines
+        }
+    }
+
     private class Stroke(
         val id: Int,
         val color: Int,
@@ -134,15 +163,59 @@ class PhoneDrawingView @JvmOverloads constructor(
         return lines
     }
 
+    /** Copy of the current drawing, so a new canvas can restore it. */
+    fun exportDrawing(): SavedDrawing {
+        synchronized(strokes) {
+            val copy = ArrayList<SavedStroke>(strokes.size)
+            for (s in strokes) {
+                copy.add(
+                    SavedStroke(s.id, s.colorHex, s.width, s.xs.toFloatArray(), s.ys.toFloatArray())
+                )
+            }
+            return SavedDrawing(nextId, copy)
+        }
+    }
+
+    /** Put back a drawing that was copied with [exportDrawing]. */
+    fun restoreDrawing(saved: SavedDrawing) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        synchronized(strokes) {
+            strokes.clear()
+            var maxId = 0
+            for (s in saved.strokes) {
+                val stroke = Stroke(
+                    id = s.id,
+                    color = Color.parseColor(s.colorHex),
+                    colorHex = s.colorHex,
+                    width = s.width,
+                    xs = ArrayList<Float>(s.xs.size).apply { for (x in s.xs) add(x) },
+                    ys = ArrayList<Float>(s.ys.size).apply { for (y in s.ys) add(y) }
+                )
+                // The view may not be laid out yet; onSizeChanged builds the
+                // paths later in that case.
+                if (w > 0f && h > 0f) rebuildPath(stroke, w, h)
+                strokes.add(stroke)
+                if (s.id > maxId) maxId = s.id
+            }
+            nextId = maxOf(saved.nextId, maxId + 1)
+        }
+        active = null
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        invalidate()
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val copy: List<Stroke>
         synchronized(strokes) { copy = ArrayList(strokes) }
         for (s in copy) rebuildPath(s, w.toFloat(), h.toFloat())
 
-        // Tell the TV when the canvas shape changes (for example after rotation).
-        if (oldw > 0 && oldh > 0 && w > 0 && h > 0) {
-            val oldAspect = oldw.toFloat() / oldh.toFloat()
+        // Tell the TV the canvas shape. This also runs on the first layout of
+        // a new canvas (after rotation or screen recreation), where oldw and
+        // oldh are 0.
+        if (w > 0 && h > 0) {
+            val oldAspect = if (oldw > 0 && oldh > 0) oldw.toFloat() / oldh.toFloat() else 0f
             val newAspect = w.toFloat() / h.toFloat()
             if (oldAspect != newAspect) listener?.onCanvasShapeChanged(newAspect)
         }

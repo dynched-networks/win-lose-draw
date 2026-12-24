@@ -14,9 +14,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,15 +26,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,46 +56,32 @@ import com.journeyapps.barcodescanner.ScanOptions
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var connection: MirrorConnection
-    private var drawingView: PhoneDrawingView? = null
+    private val session: DrawingSession
+        get() = (application as WinLoseDrawApp).session
 
-    private val tvConnected = mutableStateOf(false)
-    private val connectionMessage = mutableStateOf<String?>(null)
+    private var drawingView: PhoneDrawingView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
 
-        connection = MirrorConnection(
-            aspectProvider = { drawingView?.aspect() ?: 1f },
-            snapshotProvider = { drawingView?.snapshotLines() ?: emptyList() },
-            onStatus = { connected ->
-                runOnUiThread {
-                    tvConnected.value = connected
-                    if (connected) connectionMessage.value = null
-                }
-            },
-            onError = { message ->
-                runOnUiThread {
-                    tvConnected.value = false
-                    connectionMessage.value = message
-                }
-            }
-        )
-
         setContent {
             DrawingScreen(
-                connection = connection,
-                tvConnected = tvConnected.value,
-                connectionMessage = connectionMessage.value,
+                session = session,
                 onDrawingViewReady = { drawingView = it }
             )
         }
     }
 
     override fun onDestroy() {
-        connection.disconnect()
+        // The TV connection and the drawing live in the app-wide session, so
+        // they survive rotation and a screen that Android closes and
+        // recreates (for example while the QR scanner is open).
+        drawingView?.let { session.detachView(it) }
+        drawingView = null
+        // Leave the TV only when the user really leaves the app (Back).
+        if (isFinishing) session.endSession()
         super.onDestroy()
     }
 }
@@ -120,20 +111,20 @@ private fun scannerOptions(): ScanOptions = ScanOptions()
 
 @Composable
 private fun DrawingScreen(
-    connection: MirrorConnection,
-    tvConnected: Boolean,
-    connectionMessage: String?,
+    session: DrawingSession,
     onDrawingViewReady: (PhoneDrawingView) -> Unit
 ) {
     val context = LocalContext.current
+    val connection = session.connection
 
-    var difficulty by remember { mutableStateOf(Difficulty.EASY) }
-    val indices = remember { mutableStateMapOf<Difficulty, Int>() }
+    var difficulty by rememberSaveable { mutableStateOf(Difficulty.EASY) }
+    // Idea index for each difficulty, in Difficulty.entries order.
+    var indices by rememberSaveable { mutableStateOf(IntArray(Difficulty.entries.size)) }
     val words = remember(difficulty) { Words.forDifficulty(difficulty) }
-    val index = indices[difficulty] ?: 0
-    val word = words[index % words.size]
-    var colorHex by remember { mutableStateOf(BrushColors.first()) }
-    var eraserMode by remember { mutableStateOf(false) }
+    val index = indices[difficulty.ordinal] % words.size
+    val word = words[index]
+    var colorHex by rememberSaveable { mutableStateOf(BrushColors.first()) }
+    var eraserMode by rememberSaveable { mutableStateOf(false) }
     var drawingView by remember { mutableStateOf<PhoneDrawingView?>(null) }
     var scanMessage by remember { mutableStateOf<String?>(null) }
 
@@ -172,157 +163,328 @@ private fun DrawingScreen(
         }
     }
 
-    Column(
+    val nextIdea: () -> Unit = {
+        val next = indices.copyOf()
+        next[difficulty.ordinal] = (index + 1) % words.size
+        indices = next
+    }
+    val undo: () -> Unit = { drawingView?.undo() }
+    val toggleEraser: () -> Unit = { eraserMode = !eraserMode }
+    val clear: () -> Unit = { drawingView?.clear() }
+    val selectColor: (String) -> Unit = { hex ->
+        colorHex = hex
+        eraserMode = false
+    }
+    val onViewReady: (PhoneDrawingView) -> Unit = { view ->
+        drawingView = view
+        onDrawingViewReady(view)
+    }
+    val message = scanMessage ?: session.message
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(BgColor)
             .systemBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        // Prompt + difficulty
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "DRAW THIS",
-                    color = MutedColor,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
-                )
-                Text(
-                    text = word,
-                    color = Color.White,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    lineHeight = 34.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+        if (maxWidth > maxHeight) {
+            // Landscape: controls on the left, a tall canvas on the right.
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.36f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "DRAW THIS",
+                        color = MutedColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp
+                    )
+                    Text(
+                        text = word,
+                        color = Color.White,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        lineHeight = 27.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    DifficultySelector(
+                        selected = difficulty,
+                        onSelect = { difficulty = it },
+                        compact = true
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ActionButton(
+                            label = "Next idea",
+                            primary = true,
+                            onClick = nextIdea,
+                            modifier = Modifier.weight(1f),
+                            compact = true,
+                            fill = true
+                        )
+                        ActionButton(
+                            label = "Undo",
+                            primary = false,
+                            onClick = undo,
+                            modifier = Modifier.weight(1f),
+                            compact = true,
+                            fill = true
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ActionButton(
+                            label = if (eraserMode) "Erasing" else "Erase",
+                            primary = eraserMode,
+                            onClick = toggleEraser,
+                            modifier = Modifier.weight(1f),
+                            compact = true,
+                            fill = true
+                        )
+                        ActionButton(
+                            label = "Clear",
+                            primary = false,
+                            onClick = clear,
+                            modifier = Modifier.weight(1f),
+                            compact = true,
+                            fill = true
+                        )
+                    }
+                    ConnectionRow(
+                        tvConnected = session.tvConnected,
+                        onScan = startScan,
+                        compact = true
+                    )
+                    MessageLine(text = message)
+                    BrushPaletteRow(
+                        colorHex = colorHex,
+                        eraserMode = eraserMode,
+                        onColor = selectColor,
+                        tvConnected = session.tvConnected,
+                        showStatus = false
+                    )
+                }
+                DrawingCanvas(
+                    modifier = Modifier
+                        .weight(0.64f)
+                        .fillMaxHeight(),
+                    session = session,
+                    colorHex = colorHex,
+                    eraserMode = eraserMode,
+                    onViewReady = onViewReady
                 )
             }
-            Spacer(Modifier.width(10.dp))
-            DifficultySelector(
-                selected = difficulty,
-                onSelect = { difficulty = it }
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // Actions
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            ActionButton(
-                label = "Next idea",
-                primary = true,
-                onClick = { indices[difficulty] = (index + 1) % words.size }
-            )
-            ActionButton(
-                label = "Undo",
-                primary = false,
-                onClick = { drawingView?.undo() }
-            )
-            ActionButton(
-                label = if (eraserMode) "Erasing" else "Erase",
-                primary = eraserMode,
-                onClick = { eraserMode = !eraserMode }
-            )
-            ActionButton(
-                label = "Clear",
-                primary = false,
-                onClick = { drawingView?.clear() }
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // TV connection: scan the QR code shown on the TV
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ConnectionBadge(connected = tvConnected)
-            Spacer(Modifier.weight(1f))
-            ActionButton(
-                label = "Scan QR",
-                primary = !tvConnected,
-                onClick = startScan
-            )
-        }
-        Text(
-            text = scanMessage ?: connectionMessage ?: "",
-            color = ErrorColor,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .padding(top = 3.dp)
-                .height(17.dp)
-        )
-
-        // Drawing surface
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(PaperColor)
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    PhoneDrawingView(ctx).also { view ->
-                        view.setBrushColor(android.graphics.Color.parseColor(colorHex))
-                        view.setEraser(eraserMode)
-                        view.listener = object : PhoneDrawingView.Listener {
-                            override fun onStrokeStart(id: Int, x: Float, y: Float, colorHex: String, width: Float) {
-                                connection.sendLine(Protocol.strokeStart(id, x, y, colorHex, width))
-                            }
-
-                            override fun onStrokeMove(id: Int, x: Float, y: Float) {
-                                connection.sendLine(Protocol.strokeMove(id, x, y))
-                            }
-
-                            override fun onStrokeEnd(id: Int) {
-                                connection.sendLine(Protocol.strokeEnd(id))
-                            }
-
-                            override fun onCleared() {
-                                connection.sendLine(Protocol.clear())
-                            }
-
-                            override fun onUndo(id: Int) {
-                                connection.sendLine(Protocol.undo(id))
-                            }
-
-                            override fun onCanvasShapeChanged(aspect: Float) {
-                                connection.sendLine(Protocol.shape(aspect))
-                            }
-                        }
-                        drawingView = view
-                        onDrawingViewReady(view)
+        } else {
+            // Portrait: stacked layout.
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                // Prompt + difficulty
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "DRAW THIS",
+                            color = MutedColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp
+                        )
+                        Text(
+                            text = word,
+                            color = Color.White,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 34.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                },
-                update = { view ->
+                    Spacer(Modifier.width(10.dp))
+                    DifficultySelector(
+                        selected = difficulty,
+                        onSelect = { difficulty = it }
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // Actions
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ActionButton(label = "Next idea", primary = true, onClick = nextIdea)
+                    ActionButton(label = "Undo", primary = false, onClick = undo)
+                    ActionButton(
+                        label = if (eraserMode) "Erasing" else "Erase",
+                        primary = eraserMode,
+                        onClick = toggleEraser
+                    )
+                    ActionButton(label = "Clear", primary = false, onClick = clear)
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // TV connection: scan the QR code shown on the TV
+                ConnectionRow(tvConnected = session.tvConnected, onScan = startScan)
+                MessageLine(
+                    text = message,
+                    modifier = Modifier
+                        .padding(top = 3.dp)
+                        .fillMaxWidth()
+                )
+
+                // Drawing surface
+                DrawingCanvas(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    session = session,
+                    colorHex = colorHex,
+                    eraserMode = eraserMode,
+                    onViewReady = onViewReady
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                // Brush colors
+                BrushPaletteRow(
+                    colorHex = colorHex,
+                    eraserMode = eraserMode,
+                    onColor = selectColor,
+                    tvConnected = session.tvConnected,
+                    showStatus = true
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawingCanvas(
+    modifier: Modifier,
+    session: DrawingSession,
+    colorHex: String,
+    eraserMode: Boolean,
+    onViewReady: (PhoneDrawingView) -> Unit
+) {
+    val connection = session.connection
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(PaperColor)
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                PhoneDrawingView(ctx).also { view ->
                     view.setBrushColor(android.graphics.Color.parseColor(colorHex))
                     view.setEraser(eraserMode)
-                },
-                modifier = Modifier.fillMaxSize()
+                    view.listener = object : PhoneDrawingView.Listener {
+                        override fun onStrokeStart(id: Int, x: Float, y: Float, colorHex: String, width: Float) {
+                            connection.sendLine(Protocol.strokeStart(id, x, y, colorHex, width))
+                        }
+
+                        override fun onStrokeMove(id: Int, x: Float, y: Float) {
+                            connection.sendLine(Protocol.strokeMove(id, x, y))
+                        }
+
+                        override fun onStrokeEnd(id: Int) {
+                            connection.sendLine(Protocol.strokeEnd(id))
+                        }
+
+                        override fun onCleared() {
+                            connection.sendLine(Protocol.clear())
+                        }
+
+                        override fun onUndo(id: Int) {
+                            connection.sendLine(Protocol.undo(id))
+                        }
+
+                        override fun onCanvasShapeChanged(aspect: Float) {
+                            connection.sendLine(Protocol.shape(aspect))
+                        }
+                    }
+                    // Restore the drawing kept from the old canvas, if any.
+                    session.attachView(view)
+                    onViewReady(view)
+                }
+            },
+            update = { view ->
+                view.setBrushColor(android.graphics.Color.parseColor(colorHex))
+                view.setEraser(eraserMode)
+            },
+            onRelease = { view ->
+                // Keep the drawing when this canvas goes away (rotation,
+                // layout switch, screen recreation).
+                session.detachView(view)
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+private fun ConnectionRow(
+    tvConnected: Boolean,
+    onScan: () -> Unit,
+    compact: Boolean = false
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ConnectionBadge(connected = tvConnected)
+        Spacer(Modifier.weight(1f))
+        ActionButton(
+            label = "Scan QR",
+            primary = !tvConnected,
+            onClick = onScan,
+            compact = compact
+        )
+    }
+}
+
+@Composable
+private fun MessageLine(
+    text: String?,
+    modifier: Modifier = Modifier.fillMaxWidth()
+) {
+    Text(
+        text = text.orEmpty(),
+        color = ErrorColor,
+        fontSize = 12.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.height(17.dp)
+    )
+}
+
+@Composable
+private fun BrushPaletteRow(
+    colorHex: String,
+    eraserMode: Boolean,
+    onColor: (String) -> Unit,
+    tvConnected: Boolean,
+    showStatus: Boolean
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BrushColors.forEach { hex ->
+            PaletteDot(
+                hex = hex,
+                selected = !eraserMode && hex == colorHex,
+                dimmed = eraserMode,
+                onClick = { onColor(hex) }
             )
         }
-
-        Spacer(Modifier.height(8.dp))
-
-        // Brush colors
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BrushColors.forEach { hex ->
-                PaletteDot(
-                    hex = hex,
-                    selected = !eraserMode && hex == colorHex,
-                    dimmed = eraserMode,
-                    onClick = {
-                        colorHex = hex
-                        eraserMode = false
-                    }
-                )
-            }
+        if (showStatus) {
             Spacer(Modifier.weight(1f))
             Text(
                 text = if (tvConnected) "Drawing to TV" else "Not connected",
@@ -337,7 +499,8 @@ private fun DrawingScreen(
 @Composable
 private fun DifficultySelector(
     selected: Difficulty,
-    onSelect: (Difficulty) -> Unit
+    onSelect: (Difficulty) -> Unit,
+    compact: Boolean = false
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Difficulty.entries.forEach { level ->
@@ -350,9 +513,13 @@ private fun DifficultySelector(
                 Text(
                     text = level.label,
                     color = if (isSelected) Color(0xFF10131A) else Color.White,
-                    fontSize = 13.sp,
+                    fontSize = if (compact) 12.sp else 13.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    maxLines = 1,
+                    modifier = Modifier.padding(
+                        horizontal = if (compact) 9.dp else 10.dp,
+                        vertical = if (compact) 7.dp else 8.dp
+                    )
                 )
             }
         }
@@ -363,19 +530,27 @@ private fun DifficultySelector(
 private fun ActionButton(
     label: String,
     primary: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    fill: Boolean = false
 ) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = if (primary) AccentColor else PanelColor
+        color = if (primary) AccentColor else PanelColor,
+        modifier = modifier
     ) {
         Text(
             text = label,
             color = if (primary) Color(0xFF10131A) else Color.White,
-            fontSize = 13.sp,
+            fontSize = if (compact) 12.sp else 13.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+            textAlign = if (fill) TextAlign.Center else TextAlign.Start,
+            maxLines = 1,
+            modifier = Modifier
+                .then(if (fill) Modifier.fillMaxWidth() else Modifier)
+                .padding(horizontal = 10.dp, vertical = if (compact) 8.dp else 9.dp)
         )
     }
 }
