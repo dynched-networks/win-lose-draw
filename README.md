@@ -118,8 +118,8 @@ You can also copy the APKs to the devices and open them with a file manager
    Wi-Fi or networks that block devices from talking to each other.
 2. Open **Win Lose Draw TV** on the TV. It shows a QR code.
 3. Open **Win Lose Draw** on the phone. Pick Easy, Medium or Hard. Each
-   difficulty shows a random idea from a large pool (about 280 Easy, 220
-   Medium and 300 Hard ideas). Tap **Next idea** until you like the word; no
+   difficulty shows a random idea from a large pool (about 1,220 Easy, 790
+   Medium and 1,050 Hard ideas). Tap **Next idea** until you like the word; no
    idea comes back until the whole pool was used. Use **Erase** to rub out
    and **Undo** to remove the last stroke. Only the drawer should see the
    phone.
@@ -139,6 +139,8 @@ app/    Phone / tablet drawing app (Kotlin, Jetpack Compose)
   Pairing.kt             reads the TV address from a scanned QR code
   Protocol.kt            JSON line messages
   Words.kt               idea pools (Easy / Medium / Hard) and the random picker
+  EasyWordsA.kt, EasyWordsB.kt, MediumWordsA.kt, MediumWordsB.kt,
+  HardWordsA.kt, HardWordsB.kt   extra ideas for each pool
 tv/     Android TV / Google TV viewer app (Kotlin, Android views)
   MainActivity.kt        QR pairing screen, receives and applies messages
   TvServer.kt            TCP server for the phone connection
@@ -155,7 +157,7 @@ tv/     Android TV / Google TV viewer app (Kotlin, Android views)
 - The QR code only shares the TV's address. It is not a password, so someone
   else on the same Wi-Fi who knows the address could connect.
 - One phone at a time. No line-width picker, no timer, no teams or scores.
-- Words come from a fixed built-in list of about 810 ideas. There is no way
+- Words come from a fixed built-in list of about 3,000 ideas. There is no way
   to add your own ideas.
 - Android 17 will ask apps for a local network permission. This prototype
   targets Android 15 (SDK 35), which does not need it.

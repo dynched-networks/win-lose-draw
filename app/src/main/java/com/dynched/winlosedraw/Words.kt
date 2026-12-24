@@ -13,7 +13,7 @@ enum class Difficulty(val label: String) {
 /** Built-in word ideas, grouped by difficulty. */
 object Words {
 
-    private val easy = listOf(
+    private val easyBase = listOf(
         // Animals
         "Cat", "Dog", "Fish", "Bird", "Duck", "Cow", "Pig", "Sheep",
         "Horse", "Rabbit", "Mouse", "Bear", "Frog", "Bee", "Snail", "Turtle",
@@ -62,7 +62,7 @@ object Words {
         "Music note", "Bubble"
     )
 
-    private val medium = listOf(
+    private val mediumBase = listOf(
         // Animals
         "Spider", "Penguin", "Dolphin", "Jellyfish", "Kangaroo", "Parrot",
         "Flamingo", "Peacock", "Rhino", "Hippo", "Crocodile", "Cheetah",
@@ -114,7 +114,7 @@ object Words {
         "Jukebox", "Vending machine", "Pinball machine", "Gumball machine"
     )
 
-    private val hard = listOf(
+    private val hardBase = listOf(
         // Famous places and big things
         "Eiffel Tower", "Statue of Liberty", "Grand Canyon", "Mount Rushmore",
         "Pyramid", "Sphinx", "Igloo", "Taj Mahal", "Great Wall of China",
@@ -196,6 +196,12 @@ object Words {
         "Fountain of youth", "Trojan horse", "Easter egg hunt", "Groundhog day",
         "New Year's resolution"
     )
+
+    // Each pool is split across several files. Keep the order and drop any
+    // idea that appears twice so the deck never deals the same idea twice.
+    private val easy = (easyBase + easyWordsA + easyWordsB).distinctBy { it.lowercase() }
+    private val medium = (mediumBase + mediumWordsA + mediumWordsB).distinctBy { it.lowercase() }
+    private val hard = (hardBase + hardWordsA + hardWordsB).distinctBy { it.lowercase() }
 
     fun forDifficulty(difficulty: Difficulty): List<String> = when (difficulty) {
         Difficulty.EASY -> easy
