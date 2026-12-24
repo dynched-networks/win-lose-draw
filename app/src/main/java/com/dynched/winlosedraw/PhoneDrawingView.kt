@@ -20,7 +20,7 @@ class PhoneDrawingView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     interface Listener {
-        fun onStrokeStart(id: Int, x: Float, y: Float, colorHex: String, width: Float)
+        fun onStrokeStart(id: Int, x: Float, y: Float, colorHex: String, width: Float, eraser: Boolean)
         fun onStrokeMove(id: Int, x: Float, y: Float)
         fun onStrokeEnd(id: Int)
         fun onCleared()
@@ -29,8 +29,9 @@ class PhoneDrawingView @JvmOverloads constructor(
     }
 
     companion object {
-        /** Same color as the paper, so an eraser stroke can simply paint over. */
+        /** Default paper colors: light paper and a dark board for "invert". */
         const val PAPER_HEX = "#FFFDF7"
+        const val DARK_PAPER_HEX = "#14171F"
         const val PEN_WIDTH = 0.012f
         const val ERASER_WIDTH = 0.045f
     }
@@ -40,21 +41,24 @@ class PhoneDrawingView @JvmOverloads constructor(
         val id: Int,
         val colorHex: String,
         val width: Float,
+        val eraser: Boolean,
         val xs: FloatArray,
         val ys: FloatArray
     )
 
-    /** Plain copy of a whole drawing, plus the next stroke id. */
+    /** Plain copy of a whole drawing, its paper color and the next stroke id. */
     class SavedDrawing(
         val nextId: Int,
-        val strokes: List<SavedStroke>
+        val strokes: List<SavedStroke>,
+        val paperHex: String
     ) {
         /** Protocol lines that redraw this picture on the TV. */
         fun snapshotLines(): List<String> {
             val lines = ArrayList<String>()
+            lines.add(Protocol.background(paperHex))
             for (s in strokes) {
                 if (s.xs.isEmpty()) continue
-                lines.add(Protocol.strokeStart(s.id, s.xs[0], s.ys[0], s.colorHex, s.width))
+                lines.add(Protocol.strokeStart(s.id, s.xs[0], s.ys[0], s.colorHex, s.width, s.eraser))
                 for (i in 1 until s.xs.size) {
                     lines.add(Protocol.strokeMove(s.id, s.xs[i], s.ys[i]))
                 }
@@ -69,6 +73,7 @@ class PhoneDrawingView @JvmOverloads constructor(
         val color: Int,
         val colorHex: String,
         val width: Float,
+        val eraser: Boolean,
         val xs: ArrayList<Float>,
         val ys: ArrayList<Float>
     ) {
@@ -84,6 +89,10 @@ class PhoneDrawingView @JvmOverloads constructor(
     /** Pen width as a fraction of the canvas width. */
     var brushWidth: Float = PEN_WIDTH
 
+    /** Background color of the canvas as a #RRGGBB string. */
+    var paperColorHex: String = PAPER_HEX
+        private set
+
     /** When true, new strokes paint with the paper color at a wider size. */
     var eraserMode: Boolean = false
         private set
@@ -93,7 +102,7 @@ class PhoneDrawingView @JvmOverloads constructor(
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var nextId = 1
 
-    private val paperColor = Color.parseColor(PAPER_HEX)
+    private var paperColor = Color.parseColor(PAPER_HEX)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -111,6 +120,21 @@ class PhoneDrawingView @JvmOverloads constructor(
     /** Switch between the pen and the eraser. The pen color is kept. */
     fun setEraser(enabled: Boolean) {
         eraserMode = enabled
+    }
+
+    /**
+     * Change the paper color. Eraser strokes are stored as eraser marks, not
+     * as a color, so they keep matching the paper after a change.
+     */
+    fun setPaperColor(hex: String) {
+        val parsed = try {
+            Color.parseColor(hex)
+        } catch (_: Exception) {
+            return
+        }
+        paperColor = parsed
+        paperColorHex = String.format(Locale.US, "#%06X", 0xFFFFFF and parsed)
+        invalidate()
     }
 
     /** Remove the last stroke (pen or eraser) and tell the listener. */
@@ -151,9 +175,10 @@ class PhoneDrawingView @JvmOverloads constructor(
     fun snapshotLines(): List<String> {
         val lines = ArrayList<String>()
         synchronized(strokes) {
+            lines.add(Protocol.background(paperColorHex))
             for (s in strokes) {
                 if (s.xs.isEmpty()) continue
-                lines.add(Protocol.strokeStart(s.id, s.xs[0], s.ys[0], s.colorHex, s.width))
+                lines.add(Protocol.strokeStart(s.id, s.xs[0], s.ys[0], s.colorHex, s.width, s.eraser))
                 for (i in 1 until s.xs.size) {
                     lines.add(Protocol.strokeMove(s.id, s.xs[i], s.ys[i]))
                 }
@@ -169,10 +194,10 @@ class PhoneDrawingView @JvmOverloads constructor(
             val copy = ArrayList<SavedStroke>(strokes.size)
             for (s in strokes) {
                 copy.add(
-                    SavedStroke(s.id, s.colorHex, s.width, s.xs.toFloatArray(), s.ys.toFloatArray())
+                    SavedStroke(s.id, s.colorHex, s.width, s.eraser, s.xs.toFloatArray(), s.ys.toFloatArray())
                 )
             }
-            return SavedDrawing(nextId, copy)
+            return SavedDrawing(nextId, copy, paperColorHex)
         }
     }
 
@@ -189,6 +214,7 @@ class PhoneDrawingView @JvmOverloads constructor(
                     color = Color.parseColor(s.colorHex),
                     colorHex = s.colorHex,
                     width = s.width,
+                    eraser = s.eraser,
                     xs = ArrayList<Float>(s.xs.size).apply { for (x in s.xs) add(x) },
                     ys = ArrayList<Float>(s.ys.size).apply { for (y in s.ys) add(y) }
                 )
@@ -200,6 +226,7 @@ class PhoneDrawingView @JvmOverloads constructor(
             }
             nextId = maxOf(saved.nextId, maxId + 1)
         }
+        setPaperColor(saved.paperHex)
         active = null
         activePointerId = MotionEvent.INVALID_POINTER_ID
         invalidate()
@@ -239,10 +266,12 @@ class PhoneDrawingView @JvmOverloads constructor(
         synchronized(strokes) {
             for (s in strokes) {
                 val widthPx = s.width * w
-                strokePaint.color = s.color
+                // Eraser marks always take the current paper color.
+                val color = if (s.eraser) paperColor else s.color
+                strokePaint.color = color
                 strokePaint.strokeWidth = widthPx
                 if (s.xs.size == 1) {
-                    dotPaint.color = s.color
+                    dotPaint.color = color
                     canvas.drawCircle(s.xs[0] * w, s.ys[0] * h, widthPx / 2f, dotPaint)
                 } else {
                     canvas.drawPath(s.path, strokePaint)
@@ -303,15 +332,16 @@ class PhoneDrawingView @JvmOverloads constructor(
         val stroke = Stroke(
             id = nextId++,
             color = if (erasing) paperColor else Color.parseColor(brushColorHex),
-            colorHex = if (erasing) PAPER_HEX else brushColorHex,
+            colorHex = if (erasing) paperColorHex else brushColorHex,
             width = if (erasing) ERASER_WIDTH else brushWidth,
+            eraser = erasing,
             xs = ArrayList<Float>().apply { add(nx) },
             ys = ArrayList<Float>().apply { add(ny) }
         )
         rebuildPath(stroke, w, h)
         synchronized(strokes) { strokes.add(stroke) }
         active = stroke
-        listener?.onStrokeStart(stroke.id, nx, ny, stroke.colorHex, stroke.width)
+        listener?.onStrokeStart(stroke.id, nx, ny, stroke.colorHex, stroke.width, stroke.eraser)
         invalidate()
     }
 

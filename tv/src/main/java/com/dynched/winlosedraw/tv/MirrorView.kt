@@ -23,7 +23,8 @@ class MirrorView @JvmOverloads constructor(
         val color: Int,
         val width: Float,
         val startX: Float,
-        val startY: Float
+        val startY: Float,
+        val eraser: Boolean
     ) {
         /** Raw normalized points, kept so paths can be rebuilt when the aspect changes. */
         val xs = ArrayList<Float>().apply { add(startX) }
@@ -36,6 +37,7 @@ class MirrorView @JvmOverloads constructor(
 
     private val strokes = LinkedHashMap<Int, Stroke>()
     private var aspect = 4f / 3f // phone canvas width / height
+    private var paperColor = Color.parseColor("#FFFDF7") // phone canvas background
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -45,7 +47,7 @@ class MirrorView @JvmOverloads constructor(
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
-    // Must match PhoneDrawingView.PAPER_HEX so eraser strokes hide the paper.
+    // Paper of the drawing box; the phone can change it with "bg".
     private val paperPaint = Paint().apply { color = Color.parseColor("#FFFDF7") }
     private val backgroundPaint = Paint().apply { color = Color.parseColor("#0E1016") }
     private val contentRect = RectF()
@@ -71,13 +73,23 @@ class MirrorView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun penDown(id: Int, x: Float, y: Float, colorHex: String, width: Float) {
+    /** Phone canvas background color. Eraser marks follow it. */
+    fun setPaperColor(hex: String) {
+        paperColor = try {
+            Color.parseColor(hex)
+        } catch (_: Exception) {
+            return
+        }
+        invalidate()
+    }
+
+    fun penDown(id: Int, x: Float, y: Float, colorHex: String, width: Float, eraser: Boolean = false) {
         val color = try {
             Color.parseColor(colorHex)
         } catch (_: Exception) {
             Color.BLACK
         }
-        val stroke = Stroke(color, if (width > 0f) width else 0.012f, x, y)
+        val stroke = Stroke(color, if (width > 0f) width else 0.012f, x, y, eraser)
         rebuildPath(stroke)
         strokes[id] = stroke
         invalidate()
@@ -140,6 +152,7 @@ class MirrorView @JvmOverloads constructor(
         val top = (h - rectH) / 2f
         contentRect.set(left, top, left + rectW, top + rectH)
 
+        paperPaint.color = paperColor
         canvas.drawRect(contentRect, paperPaint)
         canvas.save()
         canvas.clipRect(contentRect)
@@ -150,12 +163,13 @@ class MirrorView @JvmOverloads constructor(
         canvas.scale(rectW, rectW)
 
         for (stroke in strokes.values) {
+            val color = if (stroke.eraser) paperColor else stroke.color
             if (!stroke.moved) {
                 // A single tap has no line, so draw a dot for it.
-                dotPaint.color = stroke.color
+                dotPaint.color = color
                 canvas.drawCircle(stroke.startX, stroke.startY / aspect, stroke.width / 2f, dotPaint)
             } else {
-                strokePaint.color = stroke.color
+                strokePaint.color = color
                 strokePaint.strokeWidth = stroke.width
                 canvas.drawPath(stroke.path, strokePaint)
             }

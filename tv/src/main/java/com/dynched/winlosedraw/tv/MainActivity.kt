@@ -152,6 +152,7 @@ class MainActivity : Activity(), TvServer.Listener {
     private fun showPairing() {
         connected = false
         overlay.visibility = View.VISIBLE
+        updateButton?.visibility = View.VISIBLE
         val ip = Pairing.localIpv4().firstOrNull()
         if (ip == null) {
             qrImage.setImageDrawable(null)
@@ -181,6 +182,7 @@ class MainActivity : Activity(), TvServer.Listener {
         Log.i(TAG, "Phone connected: $address")
         connected = true
         overlay.visibility = View.GONE
+        updateButton?.visibility = View.GONE
         mirrorView.reset(4f / 3f)
     }
 
@@ -197,6 +199,7 @@ class MainActivity : Activity(), TvServer.Listener {
         addressText.text = ""
         statusText.text = "Could not start the TV receiver. Close other TV apps and reopen this app."
         overlay.visibility = View.VISIBLE
+        updateButton?.visibility = View.VISIBLE
     }
 
     override fun onMessage(message: JSONObject) {
@@ -211,12 +214,15 @@ class MainActivity : Activity(), TvServer.Listener {
                 mirrorView.setAspect(aspect)
             }
 
+            "bg" -> mirrorView.setPaperColor(message.optString("c", "#FFFDF7"))
+
             "d" -> mirrorView.penDown(
                 id = message.optInt("id"),
                 x = message.optDouble("x", 0.0).toFloat(),
                 y = message.optDouble("y", 0.0).toFloat(),
                 colorHex = message.optString("c", "#111111"),
-                width = message.optDouble("w", 0.012).toFloat()
+                width = message.optDouble("w", 0.012).toFloat(),
+                eraser = message.optBoolean("e", false)
             )
 
             "m" -> mirrorView.penMove(

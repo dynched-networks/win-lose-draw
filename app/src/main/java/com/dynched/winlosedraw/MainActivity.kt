@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -94,7 +96,6 @@ private val BgColor = Color(0xFF10131A)
 private val PanelColor = Color(0xFF1B202B)
 private val AccentColor = Color(0xFFFFC857)
 private val MutedColor = Color(0xFF8A93A6)
-private val PaperColor = Color(0xFFFFFDF7)
 private val ErrorColor = Color(0xFFFFB4A9)
 
 private val BrushColors = listOf(
@@ -105,6 +106,26 @@ private val BrushColors = listOf(
     "#8E24AA", // purple
     "#111111"  // black
 )
+
+// Background choices: light paper, dark board, chalkboard and blueprint.
+private val PaperColors = listOf(
+    PhoneDrawingView.PAPER_HEX,
+    PhoneDrawingView.DARK_PAPER_HEX,
+    "#1F4033",
+    "#0F2D4A"
+)
+
+// Pen widths as fractions of the canvas width.
+private val PenWidths = floatArrayOf(0.006f, 0.012f, 0.026f)
+private val PenSizeLabels = listOf("Thin", "Medium", "Thick")
+
+private fun isLightColor(hex: String): Boolean {
+    val color = android.graphics.Color.parseColor(hex)
+    val luminance = 0.299f * android.graphics.Color.red(color) +
+        0.587f * android.graphics.Color.green(color) +
+        0.114f * android.graphics.Color.blue(color)
+    return luminance > 128f
+}
 
 private val ideaWordsSaver = listSaver<Array<String>, String>(
     save = { it.toList() },
@@ -142,6 +163,8 @@ private fun DrawingScreen(
     val word = ideaWords[difficulty.ordinal]
     var colorHex by rememberSaveable { mutableStateOf(BrushColors.first()) }
     var eraserMode by rememberSaveable { mutableStateOf(false) }
+    var penSizeIndex by rememberSaveable { mutableStateOf(1) }
+    var paperHex by rememberSaveable { mutableStateOf(PhoneDrawingView.PAPER_HEX) }
     var drawingView by remember { mutableStateOf<PhoneDrawingView?>(null) }
     var scanMessage by remember { mutableStateOf<String?>(null) }
     var updateDialog by remember { mutableStateOf<UpdateDialogState?>(null) }
@@ -185,6 +208,11 @@ private fun DrawingScreen(
         )
     }
     DisposableEffect(updater) { onDispose { updater.shutdown() } }
+
+    // Tell a connected TV when the paper color changes. Replays send it too.
+    LaunchedEffect(paperHex) {
+        connection.sendLine(Protocol.background(paperHex))
+    }
 
     // Result of the QR scanner (zxing-android-embedded).
     val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
@@ -234,6 +262,15 @@ private fun DrawingScreen(
         colorHex = hex
         eraserMode = false
     }
+    val selectPaper: (String) -> Unit = { hex -> paperHex = hex }
+    val invertPaper: () -> Unit = {
+        paperHex = if (isLightColor(paperHex)) {
+            PhoneDrawingView.DARK_PAPER_HEX
+        } else {
+            PhoneDrawingView.PAPER_HEX
+        }
+    }
+    val penWidth = PenWidths[penSizeIndex.coerceIn(0, PenWidths.lastIndex)]
     val onViewReady: (PhoneDrawingView) -> Unit = { view ->
         drawingView = view
         onDrawingViewReady(view)
@@ -320,16 +357,9 @@ private fun DrawingScreen(
                                 fill = true
                             )
                         }
-                        BrushPaletteRow(
-                            colorHex = colorHex,
-                            eraserMode = eraserMode,
-                            onColor = selectColor,
-                            tvConnected = session.tvConnected,
-                            showStatus = false
-                        )
                     }
-                    // Only the lower items scroll, and only when the screen is
-                    // too short for them.
+                    // Colors, pen size, paper, connection and update scroll
+                    // when the screen is too short for them.
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -337,6 +367,23 @@ private fun DrawingScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        BrushPaletteRow(
+                            colorHex = colorHex,
+                            eraserMode = eraserMode,
+                            onColor = selectColor,
+                            tvConnected = session.tvConnected,
+                            showStatus = false
+                        )
+                        PenSizeSelector(
+                            selectedIndex = penSizeIndex,
+                            onSelect = { penSizeIndex = it },
+                            compact = true
+                        )
+                        BackgroundSelector(
+                            paperHex = paperHex,
+                            onSelect = selectPaper,
+                            onInvert = invertPaper
+                        )
                         ConnectionRow(
                             tvConnected = session.tvConnected,
                             onScan = startScan,
@@ -360,6 +407,8 @@ private fun DrawingScreen(
                     session = session,
                     colorHex = colorHex,
                     eraserMode = eraserMode,
+                    paperHex = paperHex,
+                    penWidth = penWidth,
                     onViewReady = onViewReady
                 )
             }
@@ -442,6 +491,8 @@ private fun DrawingScreen(
                     session = session,
                     colorHex = colorHex,
                     eraserMode = eraserMode,
+                    paperHex = paperHex,
+                    penWidth = penWidth,
                     onViewReady = onViewReady
                 )
 
@@ -455,6 +506,33 @@ private fun DrawingScreen(
                     tvConnected = session.tvConnected,
                     showStatus = true
                 )
+
+                Spacer(Modifier.height(6.dp))
+
+                // Paper color and invert
+                BackgroundSelector(
+                    paperHex = paperHex,
+                    onSelect = selectPaper,
+                    onInvert = invertPaper
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                // Pen size
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Pen size",
+                        color = MutedColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    PenSizeSelector(
+                        selectedIndex = penSizeIndex,
+                        onSelect = { penSizeIndex = it },
+                        compact = true
+                    )
+                }
             }
         }
     }
@@ -494,22 +572,26 @@ private fun DrawingCanvas(
     session: DrawingSession,
     colorHex: String,
     eraserMode: Boolean,
+    paperHex: String,
+    penWidth: Float,
     onViewReady: (PhoneDrawingView) -> Unit
 ) {
     val connection = session.connection
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(PaperColor)
+            .background(Color(android.graphics.Color.parseColor(paperHex)))
     ) {
         AndroidView(
             factory = { ctx ->
                 PhoneDrawingView(ctx).also { view ->
                     view.setBrushColor(android.graphics.Color.parseColor(colorHex))
                     view.setEraser(eraserMode)
+                    view.setPaperColor(paperHex)
+                    view.brushWidth = penWidth
                     view.listener = object : PhoneDrawingView.Listener {
-                        override fun onStrokeStart(id: Int, x: Float, y: Float, colorHex: String, width: Float) {
-                            connection.sendLine(Protocol.strokeStart(id, x, y, colorHex, width))
+                        override fun onStrokeStart(id: Int, x: Float, y: Float, colorHex: String, width: Float, eraser: Boolean) {
+                            connection.sendLine(Protocol.strokeStart(id, x, y, colorHex, width, eraser))
                         }
 
                         override fun onStrokeMove(id: Int, x: Float, y: Float) {
@@ -540,6 +622,8 @@ private fun DrawingCanvas(
             update = { view ->
                 view.setBrushColor(android.graphics.Color.parseColor(colorHex))
                 view.setEraser(eraserMode)
+                view.setPaperColor(paperHex)
+                view.brushWidth = penWidth
             },
             onRelease = { view ->
                 // Keep the drawing when this canvas goes away (rotation,
@@ -644,6 +728,69 @@ private fun DifficultySelector(
 }
 
 @Composable
+private fun PenSizeSelector(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    compact: Boolean = false
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PenSizeLabels.forEachIndexed { index, label ->
+            val isSelected = index == selectedIndex
+            Surface(
+                onClick = { onSelect(index) },
+                shape = RoundedCornerShape(10.dp),
+                color = if (isSelected) AccentColor else PanelColor
+            ) {
+                Text(
+                    text = label,
+                    color = if (isSelected) Color(0xFF10131A) else Color.White,
+                    fontSize = if (compact) 11.sp else 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(
+                        horizontal = if (compact) 7.dp else 10.dp,
+                        vertical = if (compact) 6.dp else 8.dp
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundSelector(
+    paperHex: String,
+    onSelect: (String) -> Unit,
+    onInvert: () -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "Paper",
+            color = MutedColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.width(4.dp))
+        PaperColors.forEach { hex ->
+            PaletteDot(
+                hex = hex,
+                selected = hex.equals(paperHex, ignoreCase = true),
+                dimmed = false,
+                size = 22.dp,
+                onClick = { onSelect(hex) }
+            )
+        }
+        Spacer(Modifier.width(2.dp))
+        ActionButton(
+            label = "Invert",
+            primary = false,
+            onClick = onInvert,
+            compact = true
+        )
+    }
+}
+
+@Composable
 private fun ActionButton(
     label: String,
     primary: Boolean,
@@ -697,18 +844,19 @@ private fun PaletteDot(
     hex: String,
     selected: Boolean,
     dimmed: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    size: Dp = 28.dp
 ) {
     Box(
         modifier = Modifier
             .padding(end = 4.dp)
-            .size(28.dp)
+            .size(size)
             .alpha(if (dimmed) 0.35f else 1f)
             .clip(CircleShape)
             .background(Color(android.graphics.Color.parseColor(hex)))
             .border(
-                width = if (selected) 3.dp else 1.dp,
-                color = if (selected) Color.White else Color(0x33FFFFFF),
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) AccentColor else Color(0x33FFFFFF),
                 shape = CircleShape
             )
             .clickable(onClick = onClick)

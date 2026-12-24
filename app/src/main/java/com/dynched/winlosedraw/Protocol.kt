@@ -12,14 +12,18 @@ import kotlin.math.roundToLong
  *
  *   hello  {"t":"hello","v":1,"aspect":0.75}
  *   shape  {"t":"shape","aspect":1.3333}
+ *   bg     {"t":"bg","c":"#FFFDF7"}
  *   down   {"t":"d","id":1,"x":0.1,"y":0.2,"c":"#1E88E5","w":0.012}
+ *   down   {"t":"d","id":2,"x":0.3,"y":0.4,"c":"#FFFDF7","w":0.045,"e":true}
  *   move   {"t":"m","id":1,"x":0.11,"y":0.21}
  *   up     {"t":"u","id":1}
  *   undo   {"t":"undo","id":1}
  *   clear  {"t":"c"}
  *
- * An eraser stroke is a normal stroke with c = "#FFFDF7" (the paper color)
- * and a wider w, so replay and undo work the same way for pen and eraser.
+ * An eraser stroke is a normal stroke with "e": true and a wider w. The TV
+ * draws it in the current paper color, so it still hides the paper after the
+ * phone changes the background color. Replay and undo work the same way for
+ * pen and eraser.
  */
 object Protocol {
 
@@ -40,14 +44,30 @@ object Protocol {
         .put("aspect", round4(aspect))
         .toString()
 
-    fun strokeStart(id: Int, x: Float, y: Float, colorHex: String, width: Float): String = JSONObject()
-        .put("t", "d")
-        .put("id", id)
-        .put("x", round4(x))
-        .put("y", round4(y))
+    /** Paper (background) color of the phone canvas. */
+    fun background(colorHex: String): String = JSONObject()
+        .put("t", "bg")
         .put("c", colorHex)
-        .put("w", round4(width))
         .toString()
+
+    fun strokeStart(
+        id: Int,
+        x: Float,
+        y: Float,
+        colorHex: String,
+        width: Float,
+        eraser: Boolean = false
+    ): String {
+        val json = JSONObject()
+            .put("t", "d")
+            .put("id", id)
+            .put("x", round4(x))
+            .put("y", round4(y))
+            .put("c", colorHex)
+            .put("w", round4(width))
+        if (eraser) json.put("e", true)
+        return json.toString()
+    }
 
     fun strokeMove(id: Int, x: Float, y: Float): String = JSONObject()
         .put("t", "m")

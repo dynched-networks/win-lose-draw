@@ -39,17 +39,18 @@ Messages go from the phone to the TV, one JSON object per line, UTF-8:
 | --- | --- |
 | `{"t":"hello","v":1,"aspect":0.75}` | Session start. `aspect` is the phone canvas width / height. |
 | `{"t":"shape","aspect":1.3333}` | The phone canvas changed shape, for example after rotation. The TV keeps the drawing and only changes the picture area shape. |
-| `{"t":"d","id":1,"x":0.1,"y":0.2,"c":"#1E88E5","w":0.012}` | Pen down. `c` is the color, `w` is the line width as a fraction of the canvas width. |
+| `{"t":"bg","c":"#FFFDF7"}` | Paper (background) color of the phone canvas. The TV fills the picture area with it and draws eraser strokes in it. |
+| `{"t":"d","id":1,"x":0.1,"y":0.2,"c":"#1E88E5","w":0.012}` | Pen down. `c` is the color, `w` is the line width as a fraction of the canvas width. An eraser stroke adds `"e":true`. |
 | `{"t":"m","id":1,"x":0.11,"y":0.21}` | Pen moved. |
 | `{"t":"u","id":1}` | Pen up. |
 | `{"t":"undo","id":1}` | Remove the most recent stroke (pen or eraser). |
 | `{"t":"c"}` | Clear the drawing. |
 
-An eraser stroke is a normal stroke with color `#FFFDF7` (the paper color) and a
-wider line (`w` about `0.045`). The TV draws it like any other stroke, so the
-eraser and **Undo** work the same way as the pen, including in the replay that
-a TV gets when the phone connects in the middle of a drawing. **Undo** removes
-the last stroke of either kind.
+An eraser stroke is a normal stroke with `"e":true` and a wider line (`w`
+about `0.045`). The TV draws it in the current paper color, so eraser marks
+still match the paper after the phone changes the background. `bg` is sent
+before the strokes in the replay that a TV gets when the phone connects in the
+middle of a drawing. **Undo** removes the last stroke of either kind.
 
 ## Build and install
 
@@ -120,9 +121,10 @@ You can also copy the APKs to the devices and open them with a file manager
 3. Open **Win Lose Draw** on the phone. Pick Easy, Medium or Hard. Each
    difficulty shows a random idea from a large pool (about 1,220 Easy, 790
    Medium and 1,050 Hard ideas). Tap **New word** until you like the word; no
-   idea comes back until the whole pool was used. Use **Erase** to rub out
-   and **Undo** to remove the last stroke. Only the drawer should see the
-   phone.
+   idea comes back until the whole pool was used. Choose a brush color and a
+   pen size (Thin, Medium, Thick). Pick a paper color or tap **Invert** for a
+   dark board. Use **Erase** to rub out and **Undo** to remove the last stroke.
+   Only the drawer should see the phone.
 4. Tap **Scan QR** on the phone and point it at the TV. The TV hides the QR
    code and the drawing appears as you draw. The phone badge changes to
    **TV connected**.
