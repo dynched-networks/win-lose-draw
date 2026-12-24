@@ -23,9 +23,14 @@ class MirrorView @JvmOverloads constructor(
         val color: Int,
         val width: Float,
         val startX: Float,
-        val startY: Float,
-        val path: Path = Path()
+        val startY: Float
     ) {
+        /** Raw normalized points, kept so paths can be rebuilt when the aspect changes. */
+        val xs = ArrayList<Float>().apply { add(startX) }
+        val ys = ArrayList<Float>().apply { add(startY) }
+
+        /** Path in TV unit space: x 0..1, y 0..(1 / aspect). */
+        val path = Path()
         var moved = false
     }
 
@@ -54,7 +59,10 @@ class MirrorView @JvmOverloads constructor(
 
     /** Phone canvas shape changed (for example after rotation). Keep the drawing. */
     fun setAspect(phoneAspect: Float) {
-        if (phoneAspect in 0.05f..20f) aspect = phoneAspect
+        if (phoneAspect in 0.05f..20f && phoneAspect != aspect) {
+            aspect = phoneAspect
+            for (stroke in strokes.values) rebuildPath(stroke)
+        }
         invalidate()
     }
 
@@ -70,14 +78,16 @@ class MirrorView @JvmOverloads constructor(
             Color.BLACK
         }
         val stroke = Stroke(color, if (width > 0f) width else 0.012f, x, y)
-        stroke.path.moveTo(x, y)
+        rebuildPath(stroke)
         strokes[id] = stroke
         invalidate()
     }
 
     fun penMove(id: Int, x: Float, y: Float) {
         val stroke = strokes[id] ?: return
-        stroke.path.lineTo(x, y)
+        stroke.xs.add(x)
+        stroke.ys.add(y)
+        stroke.path.lineTo(x, y / aspect)
         stroke.moved = true
         invalidate()
     }
@@ -92,6 +102,20 @@ class MirrorView @JvmOverloads constructor(
         if (lastId != id) return
         strokes.remove(lastId)
         invalidate()
+    }
+
+    /**
+     * Build the path in TV unit space. The phone's y runs 0..1 over its canvas
+     * height, and the box is (1 / aspect) units tall for a width of 1 unit.
+     */
+    private fun rebuildPath(stroke: Stroke) {
+        val path = stroke.path
+        path.reset()
+        if (stroke.xs.isEmpty()) return
+        path.moveTo(stroke.xs[0], stroke.ys[0] / aspect)
+        for (i in 1 until stroke.xs.size) {
+            path.lineTo(stroke.xs[i], stroke.ys[i] / aspect)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -120,14 +144,16 @@ class MirrorView @JvmOverloads constructor(
         canvas.save()
         canvas.clipRect(contentRect)
         canvas.translate(left, top)
-        // Uniform scale by the box width: x in 0..1, y in 0..(1 / aspect).
+        // One unit is the box width; the box is (1 / aspect) units tall, and
+        // the stroke points are stored in the same unit space. Scaling both
+        // axes by the box width keeps lines round.
         canvas.scale(rectW, rectW)
 
         for (stroke in strokes.values) {
             if (!stroke.moved) {
                 // A single tap has no line, so draw a dot for it.
                 dotPaint.color = stroke.color
-                canvas.drawCircle(stroke.startX, stroke.startY, stroke.width / 2f, dotPaint)
+                canvas.drawCircle(stroke.startX, stroke.startY / aspect, stroke.width / 2f, dotPaint)
             } else {
                 strokePaint.color = stroke.color
                 strokePaint.strokeWidth = stroke.width
