@@ -3,7 +3,7 @@
 A family drawing game in the style of *Win, Lose or Draw*.
 
 - **Phone / tablet app** (`app`): shows a word to draw, with Easy / Medium / Hard
-  levels and a **Next idea** button. You draw with your finger, use **Erase**
+  levels and a **New word** button. You draw with your finger, use **Erase**
   for the eraser, and **Undo** to remove the last stroke. Tap **Scan QR** to
   pair with the TV.
 - **Android TV / Google TV app** (`tv`): shows a QR code while it waits, then
@@ -119,7 +119,7 @@ You can also copy the APKs to the devices and open them with a file manager
 2. Open **Win Lose Draw TV** on the TV. It shows a QR code.
 3. Open **Win Lose Draw** on the phone. Pick Easy, Medium or Hard. Each
    difficulty shows a random idea from a large pool (about 1,220 Easy, 790
-   Medium and 1,050 Hard ideas). Tap **Next idea** until you like the word; no
+   Medium and 1,050 Hard ideas). Tap **New word** until you like the word; no
    idea comes back until the whole pool was used. Use **Erase** to rub out
    and **Undo** to remove the last stroke. Only the drawer should see the
    phone.

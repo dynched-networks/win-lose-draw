@@ -221,7 +221,7 @@ private fun DrawingScreen(
         }
     }
 
-    val nextIdea: () -> Unit = {
+    val newWord: () -> Unit = {
         val next = ideaWords.copyOf()
         next[difficulty.ordinal] = deck.next(difficulty, avoid = ideaWords[difficulty.ordinal])
         ideaWords = next
@@ -258,87 +258,100 @@ private fun DrawingScreen(
                     modifier = Modifier
                         .weight(0.36f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "DRAW THIS",
-                        color = MutedColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.sp
-                    )
-                    Text(
-                        text = word,
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        lineHeight = 27.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    DifficultySelector(
-                        selected = difficulty,
-                        onSelect = { difficulty = it },
-                        compact = true
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ActionButton(
-                            label = "Next idea",
-                            primary = true,
-                            onClick = nextIdea,
-                            modifier = Modifier.weight(1f),
-                            compact = true,
-                            fill = true
+                    // Main controls stay fixed at the top, so "New word",
+                    // Undo, Erase, Clear and the colors never scroll out of
+                    // view on short phone screens.
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "DRAW THIS",
+                            color = MutedColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp
                         )
+                        Text(
+                            text = word,
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 27.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        DifficultySelector(
+                            selected = difficulty,
+                            onSelect = { difficulty = it },
+                            compact = true
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ActionButton(
+                                label = "New word",
+                                primary = true,
+                                onClick = newWord,
+                                modifier = Modifier.weight(1f),
+                                compact = true,
+                                fill = true
+                            )
+                            ActionButton(
+                                label = "Undo",
+                                primary = false,
+                                onClick = undo,
+                                modifier = Modifier.weight(1f),
+                                compact = true,
+                                fill = true
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ActionButton(
+                                label = if (eraserMode) "Erasing" else "Erase",
+                                primary = eraserMode,
+                                onClick = toggleEraser,
+                                modifier = Modifier.weight(1f),
+                                compact = true,
+                                fill = true
+                            )
+                            ActionButton(
+                                label = "Clear",
+                                primary = false,
+                                onClick = clear,
+                                modifier = Modifier.weight(1f),
+                                compact = true,
+                                fill = true
+                            )
+                        }
+                        BrushPaletteRow(
+                            colorHex = colorHex,
+                            eraserMode = eraserMode,
+                            onColor = selectColor,
+                            tvConnected = session.tvConnected,
+                            showStatus = false
+                        )
+                    }
+                    // Only the lower items scroll, and only when the screen is
+                    // too short for them.
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(top = 6.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ConnectionRow(
+                            tvConnected = session.tvConnected,
+                            onScan = startScan,
+                            compact = true
+                        )
+                        MessageLine(text = message)
                         ActionButton(
-                            label = "Undo",
+                            label = "Update app",
                             primary = false,
-                            onClick = undo,
-                            modifier = Modifier.weight(1f),
+                            onClick = checkForUpdates,
+                            modifier = Modifier.fillMaxWidth(),
                             compact = true,
                             fill = true
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ActionButton(
-                            label = if (eraserMode) "Erasing" else "Erase",
-                            primary = eraserMode,
-                            onClick = toggleEraser,
-                            modifier = Modifier.weight(1f),
-                            compact = true,
-                            fill = true
-                        )
-                        ActionButton(
-                            label = "Clear",
-                            primary = false,
-                            onClick = clear,
-                            modifier = Modifier.weight(1f),
-                            compact = true,
-                            fill = true
-                        )
-                    }
-                    ConnectionRow(
-                        tvConnected = session.tvConnected,
-                        onScan = startScan,
-                        compact = true
-                    )
-                    MessageLine(text = message)
-                    ActionButton(
-                        label = "Update app",
-                        primary = false,
-                        onClick = checkForUpdates,
-                        modifier = Modifier.fillMaxWidth(),
-                        compact = true,
-                        fill = true
-                    )
-                    BrushPaletteRow(
-                        colorHex = colorHex,
-                        eraserMode = eraserMode,
-                        onColor = selectColor,
-                        tvConnected = session.tvConnected,
-                        showStatus = false
-                    )
                 }
                 DrawingCanvas(
                     modifier = Modifier
@@ -391,7 +404,7 @@ private fun DrawingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    ActionButton(label = "Next idea", primary = true, onClick = nextIdea)
+                    ActionButton(label = "New word", primary = true, onClick = newWord)
                     ActionButton(label = "Undo", primary = false, onClick = undo)
                     ActionButton(
                         label = if (eraserMode) "Erasing" else "Erase",
