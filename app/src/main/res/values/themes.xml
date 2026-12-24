@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.WinLoseDraw" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.Guesstures" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#10131A</item>
         <item name="android:colorAccent">#FFC857</item>
         <item name="android:navigationBarColor">#10131A</item>

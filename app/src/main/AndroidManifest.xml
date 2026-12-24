@@ -20,13 +20,13 @@
         android:required="false" />
 
     <application
-        android:name=".WinLoseDrawApp"
+        android:name=".GuessturesApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.WinLoseDraw">
+        android:theme="@style/Theme.Guesstures">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"

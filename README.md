@@ -1,6 +1,6 @@
-# Win Lose Draw — drawing + TV mirror prototype
+# Guesstures — drawing + TV mirror prototype
 
-A family drawing game in the style of *Win, Lose or Draw*.
+A family drawing and guessing game.
 
 - **Phone / tablet app** (`app`): shows a word to draw, with Easy / Medium / Hard
   levels and a **New word** button. You draw with your finger, use **Erase**
@@ -18,7 +18,7 @@ teams, timers or custom word packs yet.
 Both devices sit on the same Wi-Fi network.
 
 - The TV is the host. It listens on TCP port `45678` and shows a QR code that
-  holds its own address, for example `wldraw://192.168.1.20:45678`.
+  holds its own address, for example `guesstures://192.168.1.20:45678`.
 - On the phone, tap **Scan QR** and point the camera at the TV. The phone reads
   the address and connects to the TV. If the phone has no camera permission
   yet, Android asks for it the first time.
@@ -58,7 +58,7 @@ middle of a drawing. **Undo** removes the last stroke of either kind.
 
 The workflow `.github/workflows/android-build.yml` runs on every push to `main`,
 every pull request, and on demand. It builds both debug APKs and uploads them as
-the artifact **win-lose-draw-apks**:
+the artifact **guesstures-apks**:
 
 - `app-debug.apk` — phone / tablet drawing app
 - `tv-debug.apk` — TV viewer app
@@ -77,7 +77,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-That creates the full release **Win Lose Draw v0.1.0** (not a pre-release)
+That creates the full release **Guesstures v0.1.0** (not a pre-release)
 with the same two APKs attached. Pull requests and other branches build and
 upload the workflow artifact only; they do not create releases.
 
@@ -117,8 +117,8 @@ You can also copy the APKs to the devices and open them with a file manager
 
 1. Connect the phone/tablet and the TV to the same Wi-Fi network. Avoid guest
    Wi-Fi or networks that block devices from talking to each other.
-2. Open **Win Lose Draw TV** on the TV. It shows a QR code.
-3. Open **Win Lose Draw** on the phone. Pick Easy, Medium or Hard. Each
+2. Open **Guesstures TV** on the TV. It shows a QR code.
+3. Open **Guesstures** on the phone. Pick Easy, Medium or Hard. Each
    difficulty shows a random idea from a large pool (about 1,220 Easy, 790
    Medium and 1,050 Hard ideas). Tap **New word** until you like the word; no
    idea comes back until the whole pool was used. Choose a brush color and a

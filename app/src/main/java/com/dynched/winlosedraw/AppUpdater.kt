@@ -55,7 +55,7 @@ class AppUpdater(
         private const val INFO_ASSET = "update.json"
         private const val RELEASES_URL =
             "https://api.github.com/repos/$REPO/releases?per_page=20"
-        private const val USER_AGENT = "WinLoseDraw-Updater"
+        private const val USER_AGENT = "Guesstures-Updater"
     }
 
     private val appContext = context.applicationContext

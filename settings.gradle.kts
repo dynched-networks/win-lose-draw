@@ -20,6 +20,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "WinLoseDraw"
+rootProject.name = "Guesstures"
 include(":app")
 include(":tv")

@@ -7,11 +7,11 @@ import java.net.NetworkInterface
  * QR pairing content. The TV shows this in its QR code; the phone app scans
  * it and connects to the address inside:
  *
- *     wldraw://192.168.1.20:45678
+ *     guesstures://192.168.1.20:45678
  */
 object Pairing {
 
-    const val SCHEME = "wldraw://"
+    const val SCHEME = "guesstures://"
 
     fun qrContent(host: String, port: Int): String = "$SCHEME$host:$port"
 

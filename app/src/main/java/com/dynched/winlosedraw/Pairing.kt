@@ -3,11 +3,11 @@ package com.dynched.winlosedraw
 /**
  * The TV shows a QR code with its address in this form:
  *
- *     wldraw://192.168.1.20:45678
+ *     guesstures://192.168.1.20:45678
  */
 object Pairing {
 
-    const val SCHEME = "wldraw://"
+    const val SCHEME = "guesstures://"
 
     /** Read a scanned QR code. Returns host + port, or null if it is not a TV code. */
     fun parse(text: String): Pair<String, Int>? {

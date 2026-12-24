@@ -65,7 +65,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 class MainActivity : ComponentActivity() {
 
     private val session: DrawingSession
-        get() = (application as WinLoseDrawApp).session
+        get() = (application as GuessturesApp).session
 
     private var drawingView: PhoneDrawingView? = null
 
@@ -161,7 +161,7 @@ private fun DrawingScreen(
     val context = LocalContext.current
     val connection = session.connection
 
-    val deck = (context.applicationContext as WinLoseDrawApp).wordDeck
+    val deck = (context.applicationContext as GuessturesApp).wordDeck
     var difficulty by rememberSaveable { mutableStateOf(Difficulty.EASY) }
     // Current random idea for each difficulty, in Difficulty.entries order.
     var ideaWords by rememberSaveable(stateSaver = ideaWordsSaver) {
@@ -227,7 +227,7 @@ private fun DrawingScreen(
         if (!contents.isNullOrBlank()) {
             val endpoint = Pairing.parse(contents)
             if (endpoint == null) {
-                scanMessage = "That QR code is not a Win Lose Draw TV code."
+                scanMessage = "That QR code is not a Guesstures TV code."
             } else {
                 scanMessage = null
                 connection.connect(endpoint.first, endpoint.second)

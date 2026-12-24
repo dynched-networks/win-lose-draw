@@ -18,7 +18,7 @@ import org.json.JSONObject
 class MainActivity : Activity(), TvServer.Listener {
 
     companion object {
-        private const val TAG = "WinLoseDrawTv"
+        private const val TAG = "GuessturesTv"
     }
 
     private lateinit var mirrorView: MirrorView
@@ -172,7 +172,7 @@ class MainActivity : Activity(), TvServer.Listener {
             qrImage.visibility = View.VISIBLE
             qrImage.setImageBitmap(qr)
             addressText.text = content
-            statusText.text = "Open Win Lose Draw on your phone and scan this code to connect."
+            statusText.text = "Open Guesstures on your phone and scan this code to connect."
         }
     }
 
